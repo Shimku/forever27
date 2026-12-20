@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import MerryShipmasStrip from "@/components/MerryShipmasStrip";
 import SandboxReceipt from "@/components/SandboxReceipt";
 import { downloadKeepsakePng, formatStampDate } from "@/lib/keepsake";
 import SpatialBoard, { type Plot } from "@/components/SpatialBoard";
+import { WINTER_EVENT } from "@/components/FestiveLayer";
 import {
   GAP,
   GRID_COLS,
@@ -179,6 +179,26 @@ export default function GridApp() {
     localStorage.setItem("f27-theme", next);
     applyTheme(next);
   };
+
+  // Leaving pick mode (Cancel button or Escape) must drop the hover outline and any half-finished drag.
+  useEffect(() => {
+    if (!placing) {
+      setHoverPlot(null);
+      setDragOrigin(null);
+    }
+  }, [placing]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (placing) {
+        setPlacing(false);
+        setSelectedPlot(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [placing]);
 
   const fetchedHtmlIdsRef = useRef<Set<string>>(new Set());
   const syncPausedRef = useRef(false);
@@ -641,14 +661,25 @@ export default function GridApp() {
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 14, minHeight: 36, minWidth: 0 }}>
-          <Link
-            href="/"
+          <button
+            type="button"
+            data-f27-logo="true"
+            title="Tap for a winter surprise"
+            aria-label="FOREVER27 2027, tap for a winter surprise"
+            className="f27-logo"
+            onClick={() => window.dispatchEvent(new CustomEvent(WINTER_EVENT))}
             style={{
               display: "inline-flex",
               alignItems: "center",
               gap: 7,
               textDecoration: "none",
               color: "var(--ink)",
+              border: 0,
+              padding: 0,
+              margin: 0,
+              background: "transparent",
+              cursor: "pointer",
+              font: "inherit",
               height: 36,
               lineHeight: 1,
             }}
@@ -678,7 +709,7 @@ export default function GridApp() {
             >
               2027
             </span>
-          </Link>
+          </button>
           <span
             aria-hidden="true"
             style={{ width: 1, height: 16, background: "var(--hairline)", flexShrink: 0 }}

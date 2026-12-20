@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CELL, GAP, STEP, colLabel, coordLabel, plotLabel } from "@/lib/types";
+import FestiveLayer from "@/components/FestiveLayer";
 
 export type Plot = { x: number; y: number; w: number; h: number };
 
@@ -321,7 +322,8 @@ export default function SpatialBoard({
     return pts;
   }, [cols, rows]);
 
-  const activePlot = hoverPlot || selectedPlot;
+  // The hover outline only belongs to pick mode; never show a stale one after Cancel.
+  const activePlot = (placing ? hoverPlot : null) || selectedPlot;
 
   return (
     <div
@@ -474,6 +476,9 @@ export default function SpatialBoard({
           </>
         )}
       </div>
+
+      {/* Subtle winter snowfall and logo tap surprises */}
+      <FestiveLayer />
 
       {/* Floating Sorta-style zoom controls */}
       <div

@@ -260,3 +260,15 @@ button, input, textarea { font: inherit; color: inherit; }
 .board-panning .tile iframe {
   pointer-events: none !important;
 }
+
+.f27-logo {
+  transition: opacity 140ms var(--ease);
+}
+.f27-logo:hover {
+  opacity: 0.72;
+}
+.f27-logo:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}

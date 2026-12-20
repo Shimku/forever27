@@ -2,6 +2,12 @@
 
 Live at https://forever27.vercel.app
 
+![Forever27 wall in light mode](docs/screenshots/board-light.png)
+
+![Forever27 wall in dark mode](docs/screenshots/board-dark.png)
+
+![Inspect view of a starter widget](docs/screenshots/inspect-luxor.png)
+
 Forever27 is a public wall for 2027. You get one prompt to make a widget, and once you lock it in, it stays on the wall for good. It was built for Merry Shipmas 2026 (Open Build, with Shelled AI and Luxor Agent Cloud).
 
 ## What it does
@@ -12,6 +18,7 @@ Forever27 is a public wall for 2027. You get one prompt to make a widget, and on
 - You see it as a live preview first. You get 3 tries, and every try is saved as a draft, so the **Try 1**, **Try 2** and **Try 3** pills let you flip back to an earlier one.
 - Drag the preview to move it to a different spot, then hit **Lock in forever** to put it on the wall permanently.
 - No sign-in. Visitors are recognised by a cookie.
+- Light snow drifts over the board. Tap the FOREVER27 logo for a small winter surprise.
 
 Every widget runs in a sandboxed iframe with a strict Content Security Policy, and nothing reaches a preview or the wall until it passes the checks below.
 
