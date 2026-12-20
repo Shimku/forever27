@@ -55,7 +55,16 @@ export default function SpatialBoard({
   const [panning, setPanning] = useState(false);
   const [draggingPreview, setDraggingPreview] = useState(false);
   const previewDraggingRef = useRef(false);
-  const panStart = useRef<{ sx: number; sy: number; vx: number; vy: number } | null>(null);
+  const panStart = useRef<{ sx: number; sy: number; vx: number; vy: number; pointerId: number } | null>(null);
+  // Touch pointers currently down on the board itself (touches that start inside a tile iframe are reported by message).
+  const boardTouchPointers = useRef<Set<number>>(new Set());
+  // Two-finger pinch state. Touches are keyed per source document: "b:<id>" for the board, "f:<n>:<id>" for iframes.
+  const touchSources = useRef<Map<string, Map<number, { x: number; y: number }>>>(new Map());
+  const iframeKeys = useRef<WeakMap<Window, string>>(new WeakMap());
+  const iframeSeq = useRef(0);
+  const pinch = useRef<{ dist: number; mx: number; my: number } | null>(null);
+  const pinchLock = useRef(false);
+  const blockClickUntil = useRef(0);
   const initialized = useRef(false);
 
   const boardW = cols * STEP - GAP;
@@ -228,6 +237,170 @@ export default function SpatialBoard({
     return () => el.removeEventListener("wheel", onWheel);
   }, [zoomAt]);
 
+  // Two-finger pinch to zoom, anchored on the pinch midpoint so the wall point under the fingers
+  // stays under them while they pinch and slide. Tile widgets live in sandboxed iframes, whose touch
+  // events never reach this document, so each widget forwards its touches with postMessage (see
+  // withTouchBridge in GridApp) and they are merged here with the touches that land on the board.
+  useEffect(() => {
+    const el = hostRef.current;
+    if (!el) return;
+
+    const allTouches = () => {
+      const out: { x: number; y: number }[] = [];
+      touchSources.current.forEach((m) => m.forEach((t) => out.push(t)));
+      return out;
+    };
+
+    const pinchGeometry = () => {
+      const [a, b] = allTouches();
+      const rect = el.getBoundingClientRect();
+      return {
+        dist: Math.hypot(a.x - b.x, a.y - b.y),
+        mx: (a.x + b.x) / 2 - rect.left,
+        my: (a.y + b.y) / 2 - rect.top,
+      };
+    };
+
+    const applyPinch = () => {
+      const prevPinch = pinch.current;
+      if (!prevPinch) return;
+      const cur = pinchGeometry();
+      pinch.current = cur;
+      if (cur.dist <= 0 || prevPinch.dist <= 0) return;
+      const prev = vpRef.current;
+      const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, prev.zoom * (cur.dist / prevPinch.dist)));
+      const ratio = nextZoom / prev.zoom;
+      // Board point that sat under the previous midpoint lands under the current midpoint.
+      const nx = cur.mx - (prevPinch.mx - prev.x) * ratio;
+      const ny = cur.my - (prevPinch.my - prev.y) * ratio;
+      const next = clampVp(nx, ny, nextZoom);
+      vpRef.current = next;
+      setVp(next);
+    };
+
+    const sync = () => {
+      const count = allTouches().length;
+      if (count >= 2) {
+        if (!pinchLock.current) {
+          pinchLock.current = true;
+          // Drop any single-finger pan or drag started by the first finger.
+          panStart.current = null;
+          setPanning(false);
+          if (previewDraggingRef.current) {
+            previewDraggingRef.current = false;
+            setDraggingPreview(false);
+            onPreviewDragEnd?.();
+          }
+        }
+        if (count === 2) {
+          if (!pinch.current) pinch.current = pinchGeometry();
+          else applyPinch();
+        } else {
+          // Three or more fingers: hold still and re-baseline when back to two.
+          pinch.current = null;
+        }
+        return;
+      }
+      pinch.current = null;
+      if (count === 0 && pinchLock.current) {
+        pinchLock.current = false;
+        // Swallow the click some browsers synthesize after the last finger lifts.
+        blockClickUntil.current = performance.now() + 450;
+      }
+      // One finger left after a pinch: keep ignoring it until it lifts, so nothing jumps.
+    };
+
+    const setSource = (key: string, list: { id: number; x: number; y: number }[]) => {
+      const m = new Map<number, { x: number; y: number }>();
+      for (const t of list) m.set(t.id, { x: t.x, y: t.y });
+      if (m.size === 0) touchSources.current.delete(key);
+      else touchSources.current.set(key, m);
+    };
+
+    const fromTouchEvent = (e: TouchEvent) => {
+      const list: { id: number; x: number; y: number }[] = [];
+      for (let i = 0; i < e.touches.length; i++) {
+        const t = e.touches[i];
+        list.push({ id: t.identifier, x: t.clientX, y: t.clientY });
+      }
+      return list;
+    };
+
+    const onBoardTouch = (e: TouchEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest && target.closest("[data-board-control='true']")) return;
+      setSource("board", fromTouchEvent(e));
+      // Only cancel while fingers are still down. Cancelling the final touchend would make
+      // Chrome skip the click for the next tap as well.
+      if ((pinchLock.current || allTouches().length >= 2) && e.touches.length > 0) {
+        if (e.cancelable) e.preventDefault();
+      }
+      sync();
+    };
+
+    const onMessage = (e: MessageEvent) => {
+      const data = e.data as { __f27touch?: { touches?: { id: number; x: number; y: number }[] } } | null;
+      if (!data || typeof data !== "object" || !data.__f27touch || !e.source) return;
+      const frame = Array.from(el.querySelectorAll("iframe")).find((f) => f.contentWindow === e.source);
+      if (!frame) return;
+      const win = e.source as Window;
+      let key = iframeKeys.current.get(win);
+      if (!key) {
+        key = `f:${++iframeSeq.current}`;
+        iframeKeys.current.set(win, key);
+      }
+      // Widget touches are in the iframe's own CSS pixels; map them through its on-screen box,
+      // which already includes the board zoom.
+      const rect = frame.getBoundingClientRect();
+      const sx = frame.offsetWidth ? rect.width / frame.offsetWidth : 1;
+      const sy = frame.offsetHeight ? rect.height / frame.offsetHeight : 1;
+      const raw = Array.isArray(data.__f27touch.touches) ? data.__f27touch.touches : [];
+      setSource(
+        key,
+        raw
+          .filter((t) => t && Number.isFinite(t.x) && Number.isFinite(t.y))
+          .map((t) => ({
+            id: t.id,
+            x: rect.left + (t.x + frame.clientLeft) * sx,
+            y: rect.top + (t.y + frame.clientTop) * sy,
+          })),
+      );
+      sync();
+    };
+
+    const onGesture = (e: Event) => {
+      // iOS Safari page pinch gestures over the wall.
+      e.preventDefault();
+    };
+
+    const onClickCapture = (e: MouseEvent) => {
+      if (pinchLock.current || performance.now() < blockClickUntil.current) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+
+    const opts: AddEventListenerOptions = { passive: false };
+    el.addEventListener("touchstart", onBoardTouch, opts);
+    el.addEventListener("touchmove", onBoardTouch, opts);
+    el.addEventListener("touchend", onBoardTouch, opts);
+    el.addEventListener("touchcancel", onBoardTouch, opts);
+    el.addEventListener("gesturestart", onGesture, opts);
+    el.addEventListener("gesturechange", onGesture, opts);
+    el.addEventListener("click", onClickCapture, true);
+    window.addEventListener("message", onMessage);
+    return () => {
+      el.removeEventListener("touchstart", onBoardTouch);
+      el.removeEventListener("touchmove", onBoardTouch);
+      el.removeEventListener("touchend", onBoardTouch);
+      el.removeEventListener("touchcancel", onBoardTouch);
+      el.removeEventListener("gesturestart", onGesture);
+      el.removeEventListener("gesturechange", onGesture);
+      el.removeEventListener("click", onClickCapture, true);
+      window.removeEventListener("message", onMessage);
+    };
+  }, [clampVp, onPreviewDragEnd]);
+
   const toCell = useCallback(
     (clientX: number, clientY: number) => {
       const el = hostRef.current;
@@ -245,6 +418,11 @@ export default function SpatialBoard({
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
+    if (e.pointerType === "touch") {
+      boardTouchPointers.current.add(e.pointerId);
+      // A second finger, or a finger left over from a pinch, never starts a pan, placement or drag.
+      if (pinchLock.current || boardTouchPointers.current.size > 1) return;
+    }
     if (target.closest("[data-board-control='true']")) return;
     if (target.closest("[data-preview-drag-handle='true']") && onPreviewDragStart && e.button === 0) {
       const c = toCell(e.clientX, e.clientY);
@@ -264,7 +442,13 @@ export default function SpatialBoard({
       e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
       setPanning(true);
-      panStart.current = { sx: e.clientX, sy: e.clientY, vx: vpRef.current.x, vy: vpRef.current.y };
+      panStart.current = {
+        sx: e.clientX,
+        sy: e.clientY,
+        vx: vpRef.current.x,
+        vy: vpRef.current.y,
+        pointerId: e.pointerId,
+      };
       return;
     }
     if (placing && onCellPointerDown) {
@@ -278,12 +462,14 @@ export default function SpatialBoard({
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (pinchLock.current && e.pointerType === "touch") return;
     if (previewDraggingRef.current && onPreviewDragMove) {
       const c = toCell(e.clientX, e.clientY);
       if (c) onPreviewDragMove(c.cx, c.cy);
       return;
     }
     if (panStart.current) {
+      if (e.pointerId !== panStart.current.pointerId) return;
       const dx = e.clientX - panStart.current.sx;
       const dy = e.clientY - panStart.current.sy;
       const nextX = panStart.current.vx + dx;
@@ -297,7 +483,16 @@ export default function SpatialBoard({
     }
   };
 
-  const onPointerUp = () => {
+  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "touch") boardTouchPointers.current.delete(e.pointerId);
+    if (pinchLock.current && e.pointerType === "touch") {
+      // Fingers lifting after a pinch must not commit a plot or end someone else's pan.
+      if (panStart.current && panStart.current.pointerId === e.pointerId) {
+        panStart.current = null;
+        setPanning(false);
+      }
+      return;
+    }
     if (previewDraggingRef.current) {
       previewDraggingRef.current = false;
       setDraggingPreview(false);
@@ -305,6 +500,7 @@ export default function SpatialBoard({
       return;
     }
     if (panStart.current) {
+      if (e.pointerType === "touch" && e.pointerId !== panStart.current.pointerId) return;
       panStart.current = null;
       setPanning(false);
     }

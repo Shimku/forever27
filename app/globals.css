@@ -260,6 +260,11 @@ button, input, textarea { font: inherit; color: inherit; }
 .board-panning .tile iframe {
   pointer-events: none !important;
 }
+/* Wall widgets keep browser pan and pinch zoom off so two-finger pinch zooms the wall instead */
+.spatial-board .tile iframe,
+.spatial-board [data-preview-tile] iframe {
+  touch-action: none;
+}
 
 .f27-logo {
   transition: opacity 140ms var(--ease);

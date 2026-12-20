@@ -5,6 +5,7 @@ import MerryShipmasStrip from "@/components/MerryShipmasStrip";
 import SandboxReceipt from "@/components/SandboxReceipt";
 import { downloadKeepsakePng, formatStampDate } from "@/lib/keepsake";
 import SpatialBoard, { type Plot } from "@/components/SpatialBoard";
+import { withTouchBridge } from "@/lib/touch-bridge";
 import { WINTER_EVENT } from "@/components/FestiveLayer";
 import {
   GAP,
@@ -1115,7 +1116,7 @@ export default function GridApp() {
               {html ? (
                 <iframe
                   sandbox="allow-scripts"
-                  srcDoc={html}
+                  srcDoc={withTouchBridge(html)}
                   title={tile.title}
                   loading="lazy"
                 />
@@ -1238,7 +1239,7 @@ export default function GridApp() {
               <iframe
                 key={activeDraft.id}
                 sandbox="allow-scripts"
-                srcDoc={activeDraft.html}
+                srcDoc={withTouchBridge(activeDraft.html)}
                 title={activeDraft.title}
                 style={{ width: "100%", height: "100%", border: 0, display: "block" }}
               />
