@@ -1,0 +1,32 @@
+# dependencies and builds
+node_modules
+.next
+out
+build
+dist
+coverage
+*.tsbuildinfo
+next-env.d.ts
+
+# secrets and local config
+.env
+.env.*
+!.env.example
+.dburl
+.admin-secret
+.cookie-secret
+.anthropic-key
+.vercel
+data/cookie-secret
+
+# local databases
+data/*.db
+data/*.db-*
+*.sqlite
+*.sqlite3
+
+# logs and OS noise
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

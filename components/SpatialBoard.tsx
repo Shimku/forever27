@@ -1,0 +1,567 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CELL, GAP, STEP, colLabel, coordLabel, plotLabel } from "@/lib/types";
+
+export type Plot = { x: number; y: number; w: number; h: number };
+
+export type SpatialBoardProps = {
+  cols: number;
+  rows: number;
+  placing?: boolean;
+  initialFocus?: Plot | null;
+  initialCluster?: Plot | null;
+  focusTarget?: (Plot & { nonce: number }) | null;
+  hoverPlot?: Plot | null;
+  selectedPlot?: Plot | null;
+  plotBlocked?: boolean;
+  onCellPointerDown?: (cx: number, cy: number) => void;
+  onCellPointerMove?: (cx: number, cy: number) => void;
+  onCellPointerUp?: () => void;
+  onPreviewDragStart?: (cx: number, cy: number) => void;
+  onPreviewDragMove?: (cx: number, cy: number) => void;
+  onPreviewDragEnd?: () => void;
+  children: React.ReactNode;
+};
+
+const MIN_ZOOM = 0.32;
+const MAX_ZOOM = 2.4;
+const EDGE_PAD = 64;
+
+export default function SpatialBoard({
+  cols,
+  rows,
+  placing = false,
+  initialFocus = null,
+  initialCluster = null,
+  focusTarget = null,
+  hoverPlot = null,
+  selectedPlot = null,
+  plotBlocked = false,
+  onCellPointerDown,
+  onCellPointerMove,
+  onCellPointerUp,
+  onPreviewDragStart,
+  onPreviewDragMove,
+  onPreviewDragEnd,
+  children,
+}: SpatialBoardProps) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [vp, setVp] = useState({ x: 32, y: 24, zoom: 0.95 });
+  const vpRef = useRef(vp);
+  vpRef.current = vp;
+
+  const [panning, setPanning] = useState(false);
+  const [draggingPreview, setDraggingPreview] = useState(false);
+  const previewDraggingRef = useRef(false);
+  const panStart = useRef<{ sx: number; sy: number; vx: number; vy: number } | null>(null);
+  const initialized = useRef(false);
+
+  const boardW = cols * STEP - GAP;
+  const boardH = rows * STEP - GAP;
+
+  const clampVp = useCallback(
+    (x: number, y: number, zoom: number) => {
+      const el = hostRef.current;
+      if (!el) return { x, y, zoom };
+      const rect = el.getBoundingClientRect();
+      const scaledW = boardW * zoom;
+      const scaledH = boardH * zoom;
+
+      let cx: number;
+      if (scaledW + EDGE_PAD * 2 <= rect.width) {
+        cx = Math.round((rect.width - scaledW) / 2);
+      } else {
+        const minX = rect.width - scaledW - EDGE_PAD;
+        const maxX = EDGE_PAD;
+        cx = Math.max(minX, Math.min(maxX, x));
+      }
+
+      let cy: number;
+      if (scaledH + EDGE_PAD * 2 <= rect.height) {
+        cy = Math.round((rect.height - scaledH) / 2);
+      } else {
+        const minY = rect.height - scaledH - EDGE_PAD;
+        const maxY = EDGE_PAD;
+        cy = Math.max(minY, Math.min(maxY, y));
+      }
+
+      return { x: cx, y: cy, zoom };
+    },
+    [boardW, boardH],
+  );
+
+  const fitBoard = useCallback(() => {
+    const el = hostRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const scaleX = (rect.width - EDGE_PAD * 2) / boardW;
+    const scaleY = (rect.height - EDGE_PAD * 2) / boardH;
+    const zoom = Math.max(MIN_ZOOM, Math.min(1.05, Math.min(scaleX, scaleY)));
+    const x = Math.round((rect.width - boardW * zoom) / 2);
+    const y = Math.round((rect.height - boardH * zoom) / 2);
+    setVp(clampVp(x, y, zoom));
+  }, [boardW, boardH, clampVp]);
+
+  const focusArea = useCallback(
+    (area: Plot, maxZoom = 1.0) => {
+      const el = hostRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const areaW = area.w * STEP - GAP;
+      const areaH = area.h * STEP - GAP;
+      const areaCenterX = area.x * STEP + areaW / 2;
+      const areaCenterY = area.y * STEP + areaH / 2;
+      const scaleX = (rect.width - 140) / areaW;
+      const scaleY = (rect.height - 140) / areaH;
+      const zoom = Math.max(0.72, Math.min(maxZoom, Math.min(scaleX, scaleY)));
+      const x = Math.round(rect.width / 2 - areaCenterX * zoom);
+      const y = Math.round(rect.height / 2 - areaCenterY * zoom);
+      setVp(clampVp(x, y, zoom));
+    },
+    [clampVp],
+  );
+
+  // First paint: frame the starter cluster with breathing room, capped at 100%.
+  // Short embeds zoom out just enough that every starter tile is fully visible
+  // and clear of the bottom zoom pill. Runs once, never touches later pan/zoom.
+  const fitCluster = useCallback(
+    (cluster: Plot) => {
+      const el = hostRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const clusterW = cluster.w * STEP - GAP;
+      const clusterH = cluster.h * STEP - GAP;
+      const clusterCenterX = cluster.x * STEP + clusterW / 2;
+      const clusterCenterY = cluster.y * STEP + clusterH / 2;
+      const sidePad = 48;
+      const topPad = 40;
+      const bottomPad = 72; // clears the floating zoom pill (16px inset + ~38px tall)
+      const scaleX = (rect.width - sidePad * 2) / clusterW;
+      const scaleY = (rect.height - topPad - bottomPad) / clusterH;
+      const fitScale = Math.min(scaleX, scaleY);
+      const zoom = Math.max(MIN_ZOOM, Math.min(1, Math.min(1, fitScale)));
+      // Stay centred in the board when the cluster already clears the pill,
+      // otherwise centre it in the band above the pill.
+      const hostCenterY = rect.height / 2;
+      const clearsWhenCentred =
+        hostCenterY + (clusterH * zoom) / 2 <= rect.height - bottomPad &&
+        hostCenterY - (clusterH * zoom) / 2 >= topPad;
+      const bandCenterY = clearsWhenCentred
+        ? hostCenterY
+        : topPad + (rect.height - topPad - bottomPad) / 2;
+      let x = rect.width / 2 - clusterCenterX * zoom;
+      let y = bandCenterY - clusterCenterY * zoom;
+      const clamped = clampVp(x, y, zoom);
+      x = clamped.x;
+      y = clamped.y;
+      const left = cluster.x * STEP * zoom + x;
+      const right = (cluster.x * STEP + clusterW) * zoom + x;
+      const top = cluster.y * STEP * zoom + y;
+      const bottom = (cluster.y * STEP + clusterH) * zoom + y;
+      if (clusterW * zoom <= rect.width - sidePad * 2) {
+        if (left < sidePad) x += sidePad - left;
+        else if (right > rect.width - sidePad) x -= right - (rect.width - sidePad);
+      }
+      if (clusterH * zoom <= rect.height - topPad - bottomPad) {
+        if (top < topPad) y += topPad - top;
+        else if (bottom > rect.height - bottomPad) y -= bottom - (rect.height - bottomPad);
+      }
+      setVp({ x: Math.round(x), y: Math.round(y), zoom });
+    },
+    [clampVp],
+  );
+
+  useEffect(() => {
+    if (!initialized.current) {
+      initialized.current = true;
+      if (initialCluster) {
+        fitCluster(initialCluster);
+      } else if (initialFocus) {
+        focusArea(initialFocus);
+      } else {
+        fitBoard();
+      }
+    }
+    const onResize = () => {
+      setVp((prev) => clampVp(prev.x, prev.y, prev.zoom));
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [fitBoard, focusArea, fitCluster, initialFocus, initialCluster, clampVp]);
+
+  useEffect(() => {
+    if (!focusTarget) return;
+    focusArea(focusTarget, 1.25);
+  }, [focusTarget, focusArea]);
+
+  const zoomAt = useCallback(
+    (factor: number, clientX?: number, clientY?: number) => {
+      const el = hostRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const cx = clientX !== undefined ? clientX - rect.left : rect.width / 2;
+      const cy = clientY !== undefined ? clientY - rect.top : rect.height / 2;
+      setVp((prev) => {
+        const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, prev.zoom * factor));
+        const ratio = nextZoom / prev.zoom;
+        const nx = cx - (cx - prev.x) * ratio;
+        const ny = cy - (cy - prev.y) * ratio;
+        return clampVp(nx, ny, nextZoom);
+      });
+    },
+    [clampVp],
+  );
+
+  useEffect(() => {
+    const el = hostRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const sensitivity = e.ctrlKey || e.metaKey ? 0.008 : 0.0025;
+      const factor = Math.exp(-e.deltaY * sensitivity);
+      zoomAt(factor, e.clientX, e.clientY);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [zoomAt]);
+
+  const toCell = useCallback(
+    (clientX: number, clientY: number) => {
+      const el = hostRef.current;
+      if (!el) return null;
+      const rect = el.getBoundingClientRect();
+      const bx = (clientX - rect.left - vpRef.current.x) / vpRef.current.zoom;
+      const by = (clientY - rect.top - vpRef.current.y) / vpRef.current.zoom;
+      const cx = Math.floor(bx / STEP);
+      const cy = Math.floor(by / STEP);
+      if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) return null;
+      return { cx, cy };
+    },
+    [cols, rows],
+  );
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.closest("[data-board-control='true']")) return;
+    if (target.closest("[data-preview-drag-handle='true']") && onPreviewDragStart && e.button === 0) {
+      const c = toCell(e.clientX, e.clientY);
+      if (c) {
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        previewDraggingRef.current = true;
+        setDraggingPreview(true);
+        onPreviewDragStart(c.cx, c.cy);
+      }
+      return;
+    }
+    if (target.closest("[data-preview-interactive='true']") && !placing && e.button !== 1) return;
+    if (target.closest("[data-tile-interactive='true']") && !placing && e.button !== 1) return;
+
+    if (e.button === 1 || !placing) {
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setPanning(true);
+      panStart.current = { sx: e.clientX, sy: e.clientY, vx: vpRef.current.x, vy: vpRef.current.y };
+      return;
+    }
+    if (placing && onCellPointerDown) {
+      const c = toCell(e.clientX, e.clientY);
+      if (c) {
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        onCellPointerDown(c.cx, c.cy);
+      }
+    }
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (previewDraggingRef.current && onPreviewDragMove) {
+      const c = toCell(e.clientX, e.clientY);
+      if (c) onPreviewDragMove(c.cx, c.cy);
+      return;
+    }
+    if (panStart.current) {
+      const dx = e.clientX - panStart.current.sx;
+      const dy = e.clientY - panStart.current.sy;
+      const nextX = panStart.current.vx + dx;
+      const nextY = panStart.current.vy + dy;
+      setVp((prev) => clampVp(nextX, nextY, prev.zoom));
+      return;
+    }
+    if (placing && onCellPointerMove) {
+      const c = toCell(e.clientX, e.clientY);
+      if (c) onCellPointerMove(c.cx, c.cy);
+    }
+  };
+
+  const onPointerUp = () => {
+    if (previewDraggingRef.current) {
+      previewDraggingRef.current = false;
+      setDraggingPreview(false);
+      onPreviewDragEnd?.();
+      return;
+    }
+    if (panStart.current) {
+      panStart.current = null;
+      setPanning(false);
+    }
+    if (placing && onCellPointerUp) onCellPointerUp();
+  };
+
+  const dotRadius = 1.65 / Math.max(vp.zoom, 0.35);
+  const gridDots = useMemo(() => {
+    const pts: { x: number; y: number }[] = [];
+    for (let x = 0; x <= cols; x++) {
+      for (let y = 0; y <= rows; y++) {
+        pts.push({ x: x * STEP - GAP / 2, y: y * STEP - GAP / 2 });
+      }
+    }
+    return pts;
+  }, [cols, rows]);
+
+  const activePlot = hoverPlot || selectedPlot;
+
+  return (
+    <div
+      ref={hostRef}
+      className={`spatial-board ${panning || draggingPreview ? "board-panning" : ""}`}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      style={{
+        position: "relative",
+        flex: "1 1 0",
+        minHeight: 0,
+        width: "100%",
+        height: "100%",
+        overflow: "hidden",
+        touchAction: "none",
+        userSelect: "none",
+        WebkitUserSelect: "none",
+        cursor: panning || draggingPreview ? "grabbing" : placing ? "crosshair" : "grab",
+        background: "var(--bg)",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: boardW,
+          height: boardH,
+          transform: `translate3d(${vp.x}px, ${vp.y}px, 0) scale(${vp.zoom})`,
+          transformOrigin: "0 0",
+          willChange: "transform",
+        }}
+      >
+        {/* Column coordinate labels (A..Z, AA..AN) */}
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            top: -22,
+            width: boardW,
+            height: 16,
+            pointerEvents: "none",
+          }}
+        >
+          {Array.from({ length: cols }, (_, i) => (
+            <span
+              key={i}
+              className="mono"
+              style={{
+                position: "absolute",
+                left: i * STEP,
+                width: CELL,
+                textAlign: "center",
+                fontSize: 9,
+                color: "var(--ink-4)",
+              }}
+            >
+              {colLabel(i)}
+            </span>
+          ))}
+        </div>
+
+        {/* Row coordinate labels */}
+        <div
+          style={{
+            position: "absolute",
+            left: -28,
+            top: 0,
+            width: 22,
+            height: boardH,
+            pointerEvents: "none",
+          }}
+        >
+          {Array.from({ length: rows }, (_, i) => (
+            <span
+              key={i}
+              className="mono"
+              style={{
+                position: "absolute",
+                top: i * STEP,
+                height: CELL,
+                width: 22,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "flex-end",
+                fontSize: 9,
+                color: "var(--ink-4)",
+              }}
+            >
+              {i + 1}
+            </span>
+          ))}
+        </div>
+
+        {/* Crisp Sorta-style grid registration dots & subtle board frame */}
+        <svg
+          width={boardW + GAP}
+          height={boardH + GAP}
+          viewBox={`${-GAP / 2} ${-GAP / 2} ${boardW + GAP} ${boardH + GAP}`}
+          style={{
+            position: "absolute",
+            left: -GAP / 2,
+            top: -GAP / 2,
+            overflow: "visible",
+            pointerEvents: "none",
+          }}
+        >
+          <rect
+            x={-GAP / 2}
+            y={-GAP / 2}
+            width={boardW + GAP}
+            height={boardH + GAP}
+            rx={10}
+            fill="none"
+            stroke="var(--hairline)"
+            strokeWidth={1 / Math.max(vp.zoom, 0.35)}
+          />
+          {gridDots.map((d, idx) => (
+            <circle key={idx} cx={d.x} cy={d.y} r={dotRadius} fill="var(--grid-dot)" />
+          ))}
+        </svg>
+
+        {/* Tiles layer */}
+        {children}
+
+        {/* Active plot selection box */}
+        {activePlot && (
+          <>
+            <div
+              className={`plot ${plotBlocked ? "bad" : ""}`}
+              style={{
+                left: activePlot.x * STEP,
+                top: activePlot.y * STEP,
+                width: activePlot.w * STEP - GAP,
+                height: activePlot.h * STEP - GAP,
+              }}
+            />
+            <div
+              className="plot-label mono"
+              style={{
+                left: activePlot.x * STEP,
+                top: activePlot.y * STEP,
+              }}
+            >
+              {plotLabel(activePlot.x, activePlot.y, activePlot.w, activePlot.h)}
+              {plotBlocked ? "  TAKEN" : ""}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Floating Sorta-style zoom controls */}
+      <div
+        data-board-control="true"
+        style={{
+          position: "absolute",
+          right: 16,
+          bottom: 16,
+          zIndex: 20,
+          display: "flex",
+          alignItems: "center",
+          gap: 4,
+          padding: 4,
+          borderRadius: 10,
+          background: "var(--surface)",
+          border: "1px solid var(--border)",
+          boxShadow: "var(--elev-2)",
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => zoomAt(1 / 1.18)}
+          aria-label="Zoom out"
+          style={{
+            width: 30,
+            height: 28,
+            border: 0,
+            borderRadius: 6,
+            background: "transparent",
+            cursor: "pointer",
+            fontSize: 15,
+            fontWeight: 600,
+          }}
+        >
+          -
+        </button>
+        <button
+          type="button"
+          onClick={() => setVp((prev) => clampVp(prev.x, prev.y, 1))}
+          className="mono"
+          style={{
+            height: 28,
+            padding: "0 8px",
+            border: 0,
+            borderRadius: 6,
+            background: "var(--surface-alt)",
+            cursor: "pointer",
+            minWidth: 52,
+          }}
+        >
+          {Math.round(vp.zoom * 100)}%
+        </button>
+        <button
+          type="button"
+          onClick={() => zoomAt(1.18)}
+          aria-label="Zoom in"
+          style={{
+            width: 30,
+            height: 28,
+            border: 0,
+            borderRadius: 6,
+            background: "transparent",
+            cursor: "pointer",
+            fontSize: 15,
+            fontWeight: 600,
+          }}
+        >
+          +
+        </button>
+        <div style={{ width: 1, height: 16, background: "var(--hairline)", margin: "0 2px" }} />
+        <button
+          type="button"
+          onClick={fitBoard}
+          className="mono"
+          style={{
+            height: 28,
+            padding: "0 10px",
+            border: 0,
+            borderRadius: 6,
+            background: "transparent",
+            cursor: "pointer",
+          }}
+        >
+          Fit
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export { coordLabel };

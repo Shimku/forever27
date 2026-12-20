@@ -1,0 +1,35 @@
+import type { Metadata } from "next";
+import { Doto, IBM_Plex_Mono, Instrument_Sans } from "next/font/google";
+import Script from "next/script";
+import "./globals.css";
+
+const sans = Instrument_Sans({ subsets: ["latin"], variable: "--font-sans" });
+const doto = Doto({ subsets: ["latin"], variable: "--font-doto" });
+const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-mono" });
+
+export const metadata: Metadata = {
+  title: "Forever27",
+  description: "Leave one thing for 2027.",
+  openGraph: {
+    title: "Forever27",
+    description: "Leave one thing for 2027.",
+    type: "website",
+    siteName: "Forever27",
+  },
+  twitter: {
+    card: "summary",
+    title: "Forever27",
+    description: "Leave one thing for 2027.",
+  },
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en" suppressHydrationWarning>
+      <body className={`${sans.variable} ${doto.variable} ${mono.variable}`}>
+        {children}
+        <Script src="https://app.merryshipmas.com/u.js" data-project="forever27" strategy="afterInteractive" />
+      </body>
+    </html>
+  );
+}
