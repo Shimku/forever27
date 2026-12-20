@@ -27,6 +27,95 @@ type Theme = "system" | "light" | "dark";
 // The 6 starter tiles span cells x=20..32, y=17..22. Framed on first load.
 const STARTER_CLUSTER: Plot = { x: 20, y: 17, w: 13, h: 6 };
 
+// Generation progress: timed estimate across the 4 pipeline stages, snapped to 100% when the preview lands.
+const GEN_STAGES: { until: number; from: number; to: number; label: string }[] = [
+  { until: 6, from: 12, to: 46, label: "Writing widget" },
+  { until: 10, from: 46, to: 62, label: "Static security scan" },
+  { until: 14, from: 62, to: 78, label: "Booting Luxor sandbox" },
+];
+
+function generationProgress(elapsedMs: number): { pct: number; label: string } {
+  const t = Math.max(0, elapsedMs / 1000);
+  let start = 0;
+  for (const s of GEN_STAGES) {
+    if (t < s.until) {
+      const k = (t - start) / (s.until - start);
+      return { pct: s.from + (s.to - s.from) * k, label: s.label };
+    }
+    start = s.until;
+  }
+  const pct = 78 + 16 * (1 - Math.exp(-(t - 14) / 9));
+  return { pct, label: "Running 7 browser checks" };
+}
+
+function useGenerationClock(active: boolean): number {
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (!active) {
+      setElapsed(0);
+      return;
+    }
+    const started = performance.now();
+    setElapsed(0);
+    const id = window.setInterval(() => setElapsed(performance.now() - started), 120);
+    return () => window.clearInterval(id);
+  }, [active]);
+  return elapsed;
+}
+
+function GenerationProgress({ elapsedMs, done }: { elapsedMs: number; done: boolean }) {
+  const est = generationProgress(elapsedMs);
+  const pct = done ? 100 : Math.min(94, est.pct);
+  const label = done ? "Preview ready" : est.label;
+  const secs = Math.floor(elapsedMs / 1000);
+  return (
+    <div
+      data-generation-progress="true"
+      role="progressbar"
+      aria-label="Generating widget"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(pct)}
+      style={{ display: "flex", flexDirection: "column", gap: 7, paddingTop: 2 }}
+    >
+      <div
+        className="mono"
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "baseline",
+          gap: 12,
+          color: "var(--ink-2)",
+        }}
+      >
+        <span aria-live="polite" style={{ color: done ? "var(--accent)" : "var(--ink-2)" }}>
+          {label}
+        </span>
+        <span style={{ color: "var(--ink-3)", fontVariantNumeric: "tabular-nums" }}>{secs}s</span>
+      </div>
+      <div
+        style={{
+          height: 4,
+          borderRadius: 999,
+          background: "rgba(127,127,127,0.18)",
+          overflow: "hidden",
+        }}
+      >
+        <div
+          data-generation-fill="true"
+          style={{
+            height: "100%",
+            width: `${pct.toFixed(2)}%`,
+            borderRadius: 999,
+            background: "var(--accent)",
+            transition: done ? "width 220ms ease-out" : "width 400ms ease-out",
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 const PRESETS: { label: string; w: number; h: number }[] = [
   { label: "1x1", w: 1, h: 1 },
   { label: "2x1", w: 2, h: 1 },
@@ -110,6 +199,7 @@ export default function GridApp() {
   const [dedication, setDedication] = useState("");
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState("");
+  const [genDone, setGenDone] = useState(false);
   const [error, setError] = useState("");
 
   // Live 3-try Preview & Reposition state
@@ -134,6 +224,7 @@ export default function GridApp() {
   const [noteError, setNoteError] = useState("");
 
   const fpRef = useRef<string | null>(null);
+  const genElapsed = useGenerationClock(busy);
 
   const activeDraft = useMemo(
     () => (activeDraftId ? drafts.find((d) => d.id === activeDraftId) ?? null : null),
@@ -438,6 +529,7 @@ export default function GridApp() {
   const previewWidget = async () => {
     if (!selectedPlot || busy) return;
     setBusy(true);
+    setGenDone(false);
     setError("");
     setCommitError("");
     setStage("Drawing widget");
@@ -495,6 +587,8 @@ export default function GridApp() {
         }
       }
       if (createdDraft) {
+        setGenDone(true);
+        await new Promise((r) => setTimeout(r, 520));
         setDrafts((prev) => [...prev.filter((d) => d.id !== createdDraft!.id), createdDraft!]);
         setActiveDraftId(createdDraft.id);
         setPreviewPos({ x: createdDraft.x, y: createdDraft.y });
@@ -521,6 +615,7 @@ export default function GridApp() {
       setError("Network error while building preview.");
     } finally {
       setBusy(false);
+      setGenDone(false);
       setStage("");
     }
   };
@@ -1478,7 +1573,7 @@ export default function GridApp() {
             <span style={{ fontSize: 12, color: error ? "var(--bad)" : "var(--ink-3)" }}>
               {error ||
                 (busy
-                  ? stage || "Building..."
+                  ? ""
                   : viewer.claimsLeft === 0
                     ? "You already locked in your forever tile"
                     : viewer.triesLeft === 0
@@ -1513,9 +1608,10 @@ export default function GridApp() {
                 whiteSpace: "nowrap",
               }}
             >
-              {busy ? stage || "Building..." : `Preview widget (${triesLabel(viewer.triesLeft)})`}
+              {busy ? "Building..." : `Preview widget (${triesLabel(viewer.triesLeft)})`}
             </button>
           </div>
+          {busy && <GenerationProgress elapsedMs={genElapsed} done={genDone} />}
         </div>
       )}
 
