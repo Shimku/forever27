@@ -26,40 +26,52 @@ type Surprise = {
 const INK = "#3a2418";
 
 const SQ_A = [
-  ".................KK.....",
-  "....KK..........KBBK....",
-  "...KBBK........KBBBBK...",
-  "...KBDBK..KKKK.KBBEBK...",
-  "...KBBBBKKBBBBKKBBBBK...",
-  "....KBBBBBBBBBBBKBBBK...",
-  ".K..KBBBBBBBBBBBBBBK....",
-  "KBK.KBBBBBBBBBBBBKAAK...",
-  "KBBKKBBBBBBBBBBBKACAAK..",
-  ".KBBKBBLLLBBBBBBKACAAK..",
-  "..KBBBLLLLLBBBBBBKAAK...",
-  "..KBBBLLLLLLBBBBBBKK....",
-  "...KBBLLLLLLBBBBBBK.....",
-  "....KBBLLLLBBBBBBK......",
-  ".....KBBBBBBBBBBK.......",
-  "......KK.KK..KK.KK......",
+  "..........QQQ...............",
+  "........QQHHHQQ.............",
+  ".......QHHHHHHHQ.....QQ.....",
+  "......QHHHOOOOHHQ...QOQQ....",
+  ".....QHHOOOOOOOHQ..QOPOQ....",
+  ".....QHHOOOOOOOHQ..QOOOOQ...",
+  "....QHHOOOOOOOOHQ.QOOOOOOQ..",
+  "....QHHOOOOOOOOHQQOOOOOOOOQ.",
+  "....QHHOOOOOOOOOQOOOOOOOOOQ.",
+  "...QHHOOOOOOOOOOQOOOEWOOOOOQ",
+  "...QHHOOOOOOOOOOQOOOOOOOOONQ",
+  "...QHHOOOOOOOOOOOQOOOOOOOQQQ",
+  "...QHHOOOOOOOOOOOQQOOOOQQAQA",
+  "....QHOOOOOOOOOOQ.QOOOOQACAA",
+  "....QHOOOOOOOOOOQ..QOQ.QAAAA",
+  "....QQOOOOOOOOOOQ..QOQ..QAAQ",
+  ".....QOOOOOOOOOOOQQQOQ...QQ.",
+  ".....QOOOOOLLLLOOOOQQQ......",
+  ".....QOOOOLLLLLLOOOQ........",
+  "......QOOOLLLLLLOOOQ........",
+  "......QOOOOLLLLOOOOOQ.......",
+  ".......QQQ.QQQQ..QQQQ.......",
 ];
 const SQ_B = [
-  ".................KK.....",
-  "....KK..........KBBK....",
-  "...KBBK........KBBBBK...",
-  "...KBDBK..KKKK.KBBEBK...",
-  "...KBBBBKKBBBBKKBBBBK...",
-  "....KBBBBBBBBBBBKBBBK...",
-  "....KBBBBBBBBBBBBBBK....",
-  ".KK.KBBBBBBBBBBBBKAAK...",
-  "KBBKKBBBBBBBBBBBKACAAK..",
-  ".KBBKBBLLLBBBBBBKACAAK..",
-  "..KBBBLLLLLBBBBBBKAAK...",
-  "..KBBBLLLLLLBBBBBBKK....",
-  "...KBBLLLLLLBBBBBBK.....",
-  "....KBBLLLLBBBBBBK......",
-  ".....KBBBBBBBBBBK.......",
-  ".......KKKK..KKKK.......",
+  "..........QQQ...............",
+  "........QQHHHQQ.............",
+  ".......QHHHHHHHQ.....QQ.....",
+  "......QHHHOOOOHHQ...QOQQ....",
+  ".....QHHOOOOOOOHQ..QOPOQ....",
+  ".....QHHOOOOOOOHQ..QOOOOQ...",
+  "....QHHOOOOOOOOHQ.QOOOOOOQ..",
+  "....QHHOOOOOOOOHQQOOOOOOOOQ.",
+  "....QHHOOOOOOOOOQOOOOOOOOOQ.",
+  "...QHHOOOOOOOOOOQOOOEWOOOOOQ",
+  "...QHHOOOOOOOOOOQOOOOOOOOONQ",
+  "...QHHOOOOOOOOOOOQOOOOOOOQQQ",
+  "...QHHOOOOOOOOOOOQQOOOOQQAQA",
+  "....QHOOOOOOOOOOQ.QOOOOQACAA",
+  "....QHOOOOOOOOOOQ..QOQ.QAAAA",
+  "....QQOOOOOOOOOOQ..QOQ..QAAQ",
+  ".....QOOOOOOOOOOOQQQOQ...QQ.",
+  ".....QOOOOOLLLLOOOOQQQ......",
+  ".....QOOOOLLLLLLOOOQ........",
+  "......QOOOLLLLLLOOOQ........",
+  ".......QOOOOLLLLOOOQ........",
+  ".....QQQQ..QQ......QQQQ.....",
 ];
 
 const TREE = [
@@ -112,6 +124,12 @@ const SNOWFLAKE = [
 function palette(dark: boolean): Record<string, string> {
   return {
     K: dark ? "#1d120b" : INK,
+    Q: "#4A2511",
+    O: "#C86428",
+    H: "#E88B44",
+    P: "#E8A07A",
+    W: "#FFFFFF",
+    N: "#2A140A",
     B: "#d27a42",
     D: "#9a4f24",
     L: "#f6dfbf",
@@ -236,8 +254,8 @@ export default function FestiveLayer() {
     const mkFlake = (anywhere: boolean): Flake => ({
       x: Math.random() * W,
       y: anywhere ? Math.random() * H : -6,
-      r: 1.2 + Math.random() * 1.8,
-      vy: 14 + Math.random() * 22,
+      r: 1.2 + Math.random() * 1.4,
+      vy: (14 + Math.random() * 22) * 0.6,
       sway: 6 + Math.random() * 12,
       phase: Math.random() * Math.PI * 2,
       a: 0.55 + Math.random() * 0.45,
@@ -252,31 +270,23 @@ export default function FestiveLayer() {
       canvas.height = Math.round(H * dpr);
     };
     resize();
-    flakes = Array.from({ length: W < 700 ? 28 : 42 }, () => mkFlake(true));
+    flakes = Array.from({ length: W < 700 ? 14 : 22 }, () => mkFlake(true));
 
-    const drawFlake = (f: Flake, dark: boolean, alphaMul = 1) => {
+    const drawFlake = (f: Flake, dark: boolean, alphaMul = 1, lively = false) => {
       const a = f.a * alphaMul;
       if (a <= 0.01) return;
-      if (dark) {
-        ctx.fillStyle = "rgba(255,255,255," + (0.7 * a).toFixed(3) + ")";
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fill();
+      if (lively) {
+        // flurry burst: brighter flakes for a few seconds
+        if (dark) ctx.fillStyle = "rgba(255,255,255," + (0.75 * a).toFixed(3) + ")";
+        else ctx.fillStyle = "rgba(148,170,205," + (0.7 * a).toFixed(3) + ")";
+      } else if (dark) {
+        ctx.fillStyle = "rgba(255,255,255," + (0.14 + 0.14 * a).toFixed(3) + ")";
       } else {
-        ctx.fillStyle = "rgba(96,124,170," + (0.14 * a).toFixed(3) + ")";
-        ctx.beginPath();
-        ctx.arc(f.x, f.y + 0.7, f.r + 1.1, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "rgba(196,216,244," + (0.98 * a).toFixed(3) + ")";
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = "rgba(92,122,176," + (0.62 * a).toFixed(3) + ")";
-        ctx.lineWidth = 0.8;
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, f.r + 0.2, 0, Math.PI * 2);
-        ctx.stroke();
+        ctx.fillStyle = "rgba(148,163,184," + (0.2 + 0.14 * a).toFixed(3) + ")";
       }
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, lively ? f.r + 0.4 : f.r, 0, Math.PI * 2);
+      ctx.fill();
     };
 
     const drawStatic = () => {
@@ -340,8 +350,8 @@ export default function FestiveLayer() {
       const runDur = s.dur - 300;
       const p = Math.min(1, t / runDur);
       const px = W < 700 ? 3 : 4;
-      const sw = 24 * px;
-      const sh = 16 * px;
+      const sw = 28 * px;
+      const sh = 22 * px;
       const travel = W + sw * 2;
       const baseX = s.dir === 1 ? -sw + travel * p : W + sw - travel * p;
       const hopPhase = t / 150;
@@ -447,7 +457,7 @@ export default function FestiveLayer() {
         const yy = ((seed * 3.1 + (t / 1000) * speed) % (H + 20)) - 10;
         const xx = (seed * 7.7) % W + Math.sin(t / 420 + i) * (18 + (i % 5) * 6) + (t / 1000) * 24 * ((i % 3) - 1);
         const x = (((xx % (W + 20)) + W + 20) % (W + 20)) - 10;
-        drawFlake({ x, y: yy, r: 1.3 + (i % 4) * 0.6, vy: 0, sway: 0, phase: 0, a: 0.95 }, dark, env);
+        drawFlake({ x, y: yy, r: 1.3 + (i % 4) * 0.6, vy: 0, sway: 0, phase: 0, a: 0.95 }, dark, env, true);
       }
       const ts = t / 1000;
       for (const sp of s.sparks) {
