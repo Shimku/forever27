@@ -82,7 +82,7 @@ export default function TilePermalinkClient({ initialTile }: { initialTile: Tile
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))",
           gap: 28,
           alignItems: "start",
         }}
@@ -193,7 +193,7 @@ export default function TilePermalinkClient({ initialTile }: { initialTile: Tile
               Guestbook marks ({tile.notes.length})
             </div>
             <form onSubmit={handleAddNote} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <div style={{ display: "grid", gridTemplateColumns: "0.75fr 1.6fr auto", gap: 6 }}>
+              <div className="f27-note-form" style={{ display: "grid", gridTemplateColumns: "minmax(0, 0.75fr) minmax(0, 1.6fr) auto", gap: 6 }}>
                 <input
                   type="text"
                   value={noteAuthor}

@@ -371,3 +371,226 @@ button, input, textarea { font: inherit; color: inherit; }
     width: 26px !important;
   }
 }
+
+/* ---------- Phones and small tablets (under 768px) ---------- */
+
+/* Header: the tile and cell counts collide with the theme switcher on phones, so hide them there */
+@media (max-width: 559px) {
+  .f27-header {
+    padding: 0 14px !important;
+    gap: 10px !important;
+  }
+  .f27-counts {
+    display: none !important;
+  }
+  .f27-header > div:first-child > span[aria-hidden="true"] {
+    display: none !important;
+  }
+}
+/* Narrow phones: tighten the theme switcher so logo and switcher both fit */
+@media (max-width: 359px) {
+  .f27-header {
+    padding: 0 10px !important;
+  }
+  .f27-theme button {
+    padding: 0 6px !important;
+  }
+}
+/* Pick or preview mode adds Cancel: drop the theme switcher so Cancel never covers the logo */
+@media (max-width: 699px) {
+  .f27-header:has([data-header-cancel]) .f27-theme {
+    display: none !important;
+  }
+  .f27-header [data-header-cancel] {
+    width: 92px !important;
+    flex-basis: 92px !important;
+  }
+}
+
+/* Pick-mode and resume pills: let the text wrap and sit above the zoom controls */
+@media (max-width: 820px) {
+  [data-pick-pill],
+  [data-resume-pill] {
+    bottom: 70px !important;
+    width: max-content;
+    max-width: calc(100vw - 24px) !important;
+    height: auto !important;
+    min-height: 42px;
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 6px !important;
+    padding: 7px 12px !important;
+    border-radius: 20px !important;
+    white-space: normal !important;
+    text-align: center;
+  }
+  [data-pick-pill] > span,
+  [data-resume-pill] > span {
+    white-space: normal !important;
+  }
+}
+
+/* Composer sheet */
+@media (max-width: 767px) {
+  .f27-composer {
+    bottom: 12px !important;
+    padding: 14px !important;
+    gap: 10px !important;
+    max-height: calc(100dvh - 110px);
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  .f27-composer-names {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 8px !important;
+  }
+  .f27-composer input,
+  .f27-composer textarea {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .f27-composer-foot {
+    flex-wrap: wrap;
+  }
+  .f27-composer-foot > span {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+  .f27-composer-foot > button {
+    margin-left: auto;
+  }
+}
+
+/* Tile inspector: single vertical sheet on phones, two columns stay on desktop */
+@media (max-width: 767px) {
+  .f27-inspector-overlay {
+    padding: 10px !important;
+  }
+  .f27-inspector {
+    width: 100% !important;
+    max-width: 520px;
+    max-height: 92dvh !important;
+    padding: 16px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 12px !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+  .f27-inspector-stage,
+  .f27-inspector-side {
+    display: contents !important;
+  }
+  .f27-inspector-head {
+    order: 1;
+    align-items: center !important;
+    width: 100%;
+    min-width: 0;
+  }
+  .f27-inspector-head h2 {
+    font-size: 24px !important;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+  .f27-inspector-close {
+    width: 36px !important;
+    height: 36px !important;
+    border-radius: 10px !important;
+    font-size: 15px;
+  }
+  .f27-inspector-widget {
+    order: 2;
+    width: min(100%, calc(44dvh * var(--f27-ar, 1))) !important;
+    max-height: 44dvh !important;
+    align-self: center;
+  }
+  .f27-inspector-meta {
+    order: 3;
+    gap: 8px;
+    margin-top: -4px;
+  }
+  .f27-inspector-plaque {
+    order: 4;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+  }
+  .f27-inspector .f27-receipt {
+    order: 5;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+  .f27-inspector-actions {
+    order: 6;
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    width: 100%;
+    gap: 8px !important;
+  }
+  .f27-inspector-actions > button {
+    width: 100%;
+    min-width: 0;
+    min-height: 40px;
+    font-size: 13px !important;
+    white-space: nowrap;
+  }
+  .f27-inspector-actions > button:last-child {
+    grid-column: 1 / -1;
+  }
+  .f27-inspector-guestbook {
+    order: 7;
+    width: 100%;
+    min-width: 0;
+  }
+  .f27-receipt-head {
+    flex-wrap: wrap;
+    row-gap: 4px !important;
+  }
+  .f27-receipt-head > * {
+    white-space: nowrap;
+  }
+  .f27-receipt-row {
+    flex-wrap: wrap;
+  }
+  .f27-note-form {
+    grid-template-columns: minmax(0, 1fr) auto !important;
+  }
+  .f27-note-form > input:first-child {
+    grid-column: 1 / -1;
+  }
+  .f27-note-form input,
+  .f27-note-form button {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    min-height: 36px;
+  }
+}
+
+/* Preview dock: keep every control on one line and lay them out in tidy rows above the zoom pill */
+@media (max-width: 560px) {
+  [data-preview-dock] {
+    bottom: 66px !important;
+    width: calc(100vw - 24px);
+  }
+  [data-preview-dock] > div {
+    max-width: 100%;
+  }
+  [data-preview-dock] > div:last-child {
+    border-radius: 22px !important;
+    width: max-content;
+  }
+  [data-preview-dock] button {
+    white-space: nowrap !important;
+    flex-shrink: 0;
+  }
+  [data-preview-dock] [role="alert"] {
+    border-radius: 14px !important;
+    text-align: center;
+  }
+}

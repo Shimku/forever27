@@ -912,6 +912,7 @@ export default function GridApp() {
 
       {/* Pixel-Aligned 56px Main Header */}
       <header
+        className="f27-header"
         style={{
           flex: "0 0 auto",
           height: 56,
@@ -979,11 +980,11 @@ export default function GridApp() {
             aria-hidden="true"
             style={{ width: 1, height: 16, background: "var(--hairline)", flexShrink: 0 }}
           />
-          <div style={{ display: "inline-flex", alignItems: "center", gap: 12, height: 36 }}>
-            <span className="mono" style={{ color: "var(--ink-2)", lineHeight: 1 }}>
+          <div className="f27-counts" style={{ display: "inline-flex", alignItems: "center", gap: 12, height: 36 }}>
+            <span className="mono" style={{ color: "var(--ink-2)", lineHeight: 1, whiteSpace: "nowrap" }}>
               {counts.tiles} TILES
             </span>
-            <span className="mono" style={{ color: "var(--ink-3)", lineHeight: 1 }}>
+            <span className="mono" style={{ color: "var(--ink-3)", lineHeight: 1, whiteSpace: "nowrap" }}>
               {counts.cellsLeft.toLocaleString()} CELLS LEFT
             </span>
             <span
@@ -1004,6 +1005,7 @@ export default function GridApp() {
         <div style={{ display: "flex", alignItems: "center", gap: 10, height: 36 }}>
           {/* Theme Switcher (exact 36px height) */}
           <div
+            className="f27-theme"
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -1693,6 +1695,7 @@ export default function GridApp() {
       {/* Unconstrained Composer Drawer */}
       {selectedPlot && (
         <div
+          className="f27-composer"
           style={{
             position: "fixed",
             left: "50%",
@@ -1710,7 +1713,7 @@ export default function GridApp() {
             gap: 12,
           }}
         >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <div className="f27-composer-top" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <span className="mono" style={{ padding: "4px 8px", borderRadius: 5, background: "var(--surface-alt)", color: "var(--ink)" }}>
                 {plotLabel(selectedPlot.x, selectedPlot.y, selectedPlot.w, selectedPlot.h)}
@@ -1826,8 +1829,8 @@ export default function GridApp() {
           </label>
 
           {/* Labeled Commemoration Row */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1.5fr", gap: 10 }}>
-            <label style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+          <div className="f27-composer-names" style={{ display: "grid", gridTemplateColumns: "1fr 1.5fr", gap: 10 }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: 5, minWidth: 0 }}>
               <span className="mono" style={{ color: "var(--ink-3)" }}>Your name or @handle (optional)</span>
               <input
                 type="text"
@@ -1844,7 +1847,7 @@ export default function GridApp() {
                 }}
               />
             </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: 5, minWidth: 0 }}>
               <span className="mono" style={{ color: "var(--ink-3)" }}>Dedication (optional)</span>
               <input
                 type="text"
@@ -1863,7 +1866,7 @@ export default function GridApp() {
             </label>
           </div>
 
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, paddingTop: 2 }}>
+          <div className="f27-composer-foot" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, paddingTop: 2 }}>
             <span style={{ fontSize: 12, color: error ? "var(--bad)" : "var(--ink-3)" }}>
               {error ||
                 (busy
@@ -1945,6 +1948,7 @@ export default function GridApp() {
       {/* Inspect Commemorative Plaque Modal */}
       {activeTile && (
         <div
+          className="f27-inspector-overlay"
           onClick={closeInspect}
           style={{
             position: "fixed",
@@ -1959,6 +1963,10 @@ export default function GridApp() {
           }}
         >
           <div
+            className="f27-inspector"
+            role="dialog"
+            aria-modal="true"
+            aria-label={activeTile.title}
             onClick={(e) => e.stopPropagation()}
             style={{
               width: "min(1140px, 95vw)",
@@ -1975,12 +1983,14 @@ export default function GridApp() {
             }}
           >
             {/* Left: Live Enlarged Widget */}
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10 }}>
+            <div className="f27-inspector-stage" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10 }}>
               {(() => {
                 const sz = modalPixels(activeTile.w, activeTile.h, 640);
                 return (
                   <div
+                    className="f27-inspector-widget"
                     style={{
+                      ["--f27-ar" as string]: String(activeTile.w / activeTile.h),
                       width: `min(100%, ${sz.width}px, calc(72vh * ${activeTile.w} / ${activeTile.h}))`,
                       maxHeight: "72vh",
                       aspectRatio: `${activeTile.w} / ${activeTile.h}`,
@@ -2000,16 +2010,17 @@ export default function GridApp() {
                   </div>
                 );
               })()}
-              <div style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span className="mono" style={{ color: "var(--ink-3)" }}>
+              <div className="f27-inspector-meta" style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span className="mono" style={{ color: "var(--ink-3)", whiteSpace: "nowrap" }}>
                   {coordLabel(activeTile.x, activeTile.y)}  {activeTile.w}x{activeTile.h}
                 </span>
                 {justLockedId === activeTile.id && (
                   <span
-                    className="mono"
+                    className="mono f27-locked-pill"
                     style={{
                       padding: "4px 10px",
                       borderRadius: 999,
+                      whiteSpace: "nowrap",
                       background: "color-mix(in srgb, var(--accent) 14%, var(--surface-alt))",
                       color: "var(--accent)",
                       fontWeight: 700,
@@ -2023,15 +2034,17 @@ export default function GridApp() {
             </div>
 
             {/* Right: Commemorative Plaque + Guestbook */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                <div>
+            <div className="f27-inspector-side" style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
+              <div className="f27-inspector-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                <div style={{ minWidth: 0 }}>
                   <h2 style={{ margin: 0, fontSize: 22, fontWeight: 600, letterSpacing: "-0.02em" }}>
                     {activeTile.title}
                   </h2>
                 </div>
                 <button
                   type="button"
+                  className="f27-inspector-close"
+                  aria-label="Close"
                   onClick={closeInspect}
                   style={{
                     border: "1px solid var(--hairline)",
@@ -2039,6 +2052,7 @@ export default function GridApp() {
                     borderRadius: 8,
                     width: 30,
                     height: 30,
+                    flexShrink: 0,
                     cursor: "pointer",
                   }}
                 >
@@ -2048,6 +2062,7 @@ export default function GridApp() {
 
               {/* Creator Stamp Plaque */}
               <div
+                className="f27-inspector-plaque"
                 style={{
                   padding: 12,
                   borderRadius: 10,
@@ -2075,7 +2090,7 @@ export default function GridApp() {
               <SandboxReceipt tile={activeTile} />
 
               {/* Action Buttons */}
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              <div className="f27-inspector-actions" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                 {(() => {
                   const isUpvoted = upvotedIds.has(activeTile.id);
                   return (
@@ -2133,12 +2148,12 @@ export default function GridApp() {
               </div>
 
               {/* Permanent Guestbook Marks */}
-              <div style={{ borderTop: "1px solid var(--hairline)", paddingTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+              <div className="f27-inspector-guestbook" style={{ borderTop: "1px solid var(--hairline)", paddingTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
                 <div className="mono" style={{ color: "var(--ink-2)" }}>
                   Guestbook marks ({activeTile.notes?.length ?? 0})
                 </div>
                 <form onSubmit={handleAddNote} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <div style={{ display: "grid", gridTemplateColumns: "0.75fr 1.6fr auto", gap: 6 }}>
+                  <div className="f27-note-form" style={{ display: "grid", gridTemplateColumns: "minmax(0, 0.75fr) minmax(0, 1.6fr) auto", gap: 6 }}>
                     <input
                       type="text"
                       value={noteAuthor}
@@ -2146,6 +2161,8 @@ export default function GridApp() {
                       placeholder="Name"
                       maxLength={28}
                       style={{
+                        minWidth: 0,
+                        width: "100%",
                         padding: "6px 8px",
                         borderRadius: 6,
                         border: "1px solid var(--border)",
@@ -2160,6 +2177,8 @@ export default function GridApp() {
                       placeholder="Leave a 1-line mark..."
                       maxLength={120}
                       style={{
+                        minWidth: 0,
+                        width: "100%",
                         padding: "6px 8px",
                         borderRadius: 6,
                         border: "1px solid var(--border)",

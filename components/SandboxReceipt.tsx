@@ -18,6 +18,7 @@ export default function SandboxReceipt({ tile }: { tile: TileDetail }) {
     const shortId = sandboxId ? sandboxId.slice(0, 12) : "verified";
     return (
       <div
+        className="f27-receipt"
         style={{
           padding: "9px 11px",
           borderRadius: 9,
@@ -28,7 +29,7 @@ export default function SandboxReceipt({ tile }: { tile: TileDetail }) {
           gap: 6,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <div className="f27-receipt-head" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <div style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
             <span
               style={{
@@ -82,6 +83,7 @@ export default function SandboxReceipt({ tile }: { tile: TileDetail }) {
   if (tile.kind === "seed") {
     return (
       <div
+        className="f27-receipt f27-receipt-row"
         style={{
           padding: "8px 11px",
           borderRadius: 9,
@@ -116,6 +118,7 @@ export default function SandboxReceipt({ tile }: { tile: TileDetail }) {
 
   return (
     <div
+      className="f27-receipt f27-receipt-row"
       style={{
         padding: "8px 11px",
         borderRadius: 9,
