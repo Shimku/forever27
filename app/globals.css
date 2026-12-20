@@ -272,3 +272,102 @@ button, input, textarea { font: inherit; color: inherit; }
   outline-offset: 4px;
   border-radius: 4px;
 }
+
+/* Hero bottom-center CTA. Zoom pill sits 16px above the board bottom and is 38px tall
+   (center 35px up), so a 46px CTA sits 12px up to share the same centerline. */
+.f27-cta {
+  position: fixed;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 32;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: 46px;
+  padding: 0 26px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.22) inset,
+    0 2px 4px rgb(var(--shadow-tint) / 0.18),
+    0 10px 24px -6px color-mix(in srgb, var(--accent) 55%, transparent);
+  transition: transform 140ms var(--ease), filter 140ms var(--ease), box-shadow 140ms var(--ease);
+  animation: f27-cta-in 260ms var(--ease) both;
+}
+.f27-cta:hover {
+  filter: brightness(1.06);
+  transform: translateX(-50%) translateY(-1px);
+}
+.f27-cta:active {
+  transform: translateX(-50%) translateY(0) scale(0.98);
+}
+.f27-cta:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+.f27-cta:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+@keyframes f27-cta-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .f27-cta {
+    animation: none;
+    transition: none;
+  }
+}
+/* Phones: drop Fit (pinch and double-tap still zoom) so the zoom pill never touches the CTA */
+@media (max-width: 480px) {
+  .f27-zoom .f27-zoom-fit,
+  .f27-zoom [data-zoom-fit] {
+    display: none !important;
+  }
+}
+/* The longer "Claim another plot ($5)" pill needs the percent readout tucked away too */
+@media (max-width: 420px) {
+  .f27-zoom [data-zoom-percent] {
+    display: none !important;
+  }
+}
+@media (max-width: 560px) {
+  .f27-cta {
+    height: 44px;
+    bottom: 13px;
+    padding: 0 18px;
+    font-size: 14px;
+    gap: 7px;
+  }
+  .f27-zoom {
+    right: 8px !important;
+    bottom: 16px !important;
+    padding: 3px !important;
+    gap: 2px !important;
+  }
+  .f27-zoom button {
+    min-width: 0 !important;
+    padding-left: 6px !important;
+    padding-right: 6px !important;
+  }
+  .f27-zoom button[aria-label] {
+    width: 26px !important;
+  }
+}

@@ -899,6 +899,12 @@ export default function GridApp() {
   };
 
   const inActivePreview = Boolean(activeDraft && currentPreviewPlot && !selectedPlot);
+  const idleBottomCta =
+    !placing &&
+    !selectedPlot &&
+    !inActivePreview &&
+    !activeTile &&
+    (viewer.claimsLeft > 0 || shopOpen);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100dvh", width: "100vw", overflow: "hidden" }}>
@@ -1035,8 +1041,10 @@ export default function GridApp() {
             ))}
           </div>
 
+          {(placing || inActivePreview) && (
           <button
             type="button"
+            data-header-cancel="true"
             onClick={() => {
               if (inActivePreview) {
                 setActiveDraftId(null);
@@ -1066,8 +1074,9 @@ export default function GridApp() {
               color: placing || inActivePreview ? "var(--bg)" : "#fff",
             }}
           >
-            {placing || inActivePreview ? "Cancel" : "Pick a plot"}
+            Cancel
           </button>
+          )}
         </div>
       </header>
 
@@ -1296,6 +1305,33 @@ export default function GridApp() {
         </div>
       )}
 
+      {/* Hero bottom-center CTA, vertically centered with the bottom-right zoom pill */}
+      {idleBottomCta && (
+        <button
+          type="button"
+          className="f27-cta"
+          data-bottom-cta={claimsExhausted ? "claim-another" : "pick"}
+          disabled={claimsExhausted && checkoutBusy}
+          onClick={() => {
+            if (claimsExhausted) {
+              void startCheckout("extra_plot");
+              return;
+            }
+            setSelectedPlot(null);
+            setPlacing(true);
+          }}
+        >
+          {!claimsExhausted && (
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style={{ flex: "0 0 auto" }}>
+              <path d="M8 2.5v11M2.5 8h11" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+            </svg>
+          )}
+          <span>
+            {claimsExhausted ? (checkoutBusy ? "Opening checkout..." : "Claim another plot ($5)") : "Pick a plot"}
+          </span>
+        </button>
+      )}
+
       {/* Floating bottom-center pick pill (only in Pick mode, hidden while composer or preview is open) */}
       {placing && !selectedPlot && !inActivePreview && (
         <div
@@ -1412,7 +1448,7 @@ export default function GridApp() {
           data-resume-pill="true"
           style={{
             position: "fixed",
-            bottom: 20,
+            bottom: activeTile ? 20 : 72,
             left: "50%",
             transform: "translateX(-50%)",
             zIndex: 30,

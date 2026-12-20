@@ -483,6 +483,7 @@ export default function SpatialBoard({
       {/* Floating Sorta-style zoom controls */}
       <div
         data-board-control="true"
+        className="f27-zoom"
         style={{
           position: "absolute",
           right: 16,
@@ -518,6 +519,7 @@ export default function SpatialBoard({
         <button
           type="button"
           onClick={() => setVp((prev) => clampVp(prev.x, prev.y, 1))}
+          data-zoom-percent="true"
           className="mono"
           style={{
             height: 28,
@@ -548,10 +550,11 @@ export default function SpatialBoard({
         >
           +
         </button>
-        <div style={{ width: 1, height: 16, background: "var(--hairline)", margin: "0 2px" }} />
+        <div className="f27-zoom-fit" style={{ width: 1, height: 16, background: "var(--hairline)", margin: "0 2px" }} />
         <button
           type="button"
           onClick={fitBoard}
+          data-zoom-fit="true"
           className="mono"
           style={{
             height: 28,
