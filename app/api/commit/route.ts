@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import { ensureReady } from "@/lib/boot";
-import { commitDraftToTile, getDraftForViewer, getTile, logEvent } from "@/lib/db/repo";
+import { commitDraftToTile, getDraftForViewer, getTile, logEvent, paidBigPlotForDraft, setStripePaymentTile } from "@/lib/db/repo";
 import { sanitizeText } from "@/lib/moderate";
+import { bigPlotCents, bigPlotMessage, EXTRA_PLOT_CENTS, freeMaxCells, stripeEnabled } from "@/lib/pricing";
 import { hmac } from "@/lib/secret";
 import {
   claimsForViewer,
   ensureVisitor,
   isAdminRequest,
   markTileUsed,
-  quotaState,
   visitorCookie,
 } from "@/lib/visitor";
 
@@ -36,21 +36,57 @@ export async function POST(req: Request) {
 
   const visitor = await ensureVisitor(body.fingerprint);
   const admin = await isAdminRequest(req);
-  const quota = await quotaState(visitor, admin);
-  if (!quota.allowed) {
-    const res = NextResponse.json(
-      { ok: false, error: quota.reason || "You already locked in your forever tile.", existingTileId: quota.existingTileId },
-      { status: 409 },
-    );
+  const reply = (payload: Record<string, unknown>, status: number) => {
+    const res = NextResponse.json(payload, { status });
     if (visitor.setCookie) res.cookies.set(visitorCookie(visitor.setCookie));
     return res;
-  }
+  };
 
   const draft = await getDraftForViewer(draftId, visitor.ipHash, visitor.id, admin);
   if (!draft) {
-    const res = NextResponse.json({ ok: false, error: "Preview draft not found." }, { status: 404 });
-    if (visitor.setCookie) res.cookies.set(visitorCookie(visitor.setCookie));
-    return res;
+    return reply({ ok: false, error: "Preview draft not found." }, 404);
+  }
+
+  const cells = Number(draft.w) * Number(draft.h);
+  const freeCells = freeMaxCells();
+  let paidBigSession: string | null = null;
+
+  if (!admin) {
+    if (cells > freeCells) {
+      // Bigger plots are $1 per cell. Allow the commit only if this draft was already paid for.
+      const paid = await paidBigPlotForDraft(draft.id, visitor.ipHash, visitor.id);
+      if (!paid) {
+        return reply(
+          {
+            ok: false,
+            error: bigPlotMessage(cells),
+            requiresPayment: true,
+            kind: "big_plot",
+            amountCents: bigPlotCents(Number(draft.w), Number(draft.h)),
+            stripeEnabled: stripeEnabled(),
+          },
+          402,
+        );
+      }
+      paidBigSession = paid.session_id;
+    } else {
+      const quota = await claimsForViewer(visitor.ipHash, visitor.id);
+      if (quota.claimsLeft <= 0) {
+        return reply(
+          {
+            ok: false,
+            error: stripeEnabled()
+              ? "You already locked in your free plot. Another plot up to 2x2 is $5."
+              : "You already locked in your forever tile on this wall.",
+            requiresPayment: stripeEnabled(),
+            kind: "extra_plot",
+            amountCents: EXTRA_PLOT_CENTS,
+            stripeEnabled: stripeEnabled(),
+          },
+          stripeEnabled() ? 402 : 409,
+        );
+      }
+    }
   }
 
   const rawHandle = body.handle !== undefined ? body.handle : body.authorName !== undefined ? body.authorName : draft.handle;
@@ -71,19 +107,16 @@ export async function POST(req: Request) {
   });
 
   if (!committed.ok) {
-    const res = NextResponse.json({ ok: false, error: committed.error }, { status: 409 });
-    if (visitor.setCookie) res.cookies.set(visitorCookie(visitor.setCookie));
-    return res;
+    return reply({ ok: false, error: committed.error }, 409);
   }
 
+  if (paidBigSession) await setStripePaymentTile(paidBigSession, committed.tileId);
   if (!admin) await markTileUsed(visitor.id);
-  await logEvent("placed", committed.tileId, { fromDraft: draft.id, engine: committed.engine });
+  await logEvent("placed", committed.tileId, { fromDraft: draft.id, engine: committed.engine, paid: Boolean(paidBigSession) });
   const [tile, viewer] = await Promise.all([
     getTile(committed.tileId, false),
     claimsForViewer(visitor.ipHash, visitor.id),
   ]);
 
-  const res = NextResponse.json({ ok: true, tile, viewer });
-  if (visitor.setCookie) res.cookies.set(visitorCookie(visitor.setCookie));
-  return res;
+  return reply({ ok: true, tile, viewer }, 200);
 }

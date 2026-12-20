@@ -93,3 +93,16 @@ export const upvotes = sqliteTable("upvotes", {
   tileId: text("tile_id").notNull(),
   createdAt: integer("created_at").notNull(),
 });
+
+export const stripePayments = sqliteTable("stripe_payments", {
+  sessionId: text("session_id").primaryKey(),
+  visitorId: text("visitor_id").notNull(),
+  ipHash: text("ip_hash").notNull(),
+  kind: text("kind").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  extraTries: integer("extra_tries").notNull().default(0),
+  extraClaims: integer("extra_claims").notNull().default(0),
+  draftId: text("draft_id"),
+  tileId: text("tile_id"),
+  createdAt: integer("created_at").notNull(),
+});

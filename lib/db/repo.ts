@@ -690,3 +690,80 @@ export async function commitDraftToTile(input: {
     };
   });
 }
+
+export type StripePaymentRow = {
+  session_id: string;
+  visitor_id: string;
+  ip_hash: string;
+  kind: string;
+  amount_cents: number;
+  extra_tries: number;
+  extra_claims: number;
+  draft_id: string | null;
+  tile_id: string | null;
+  created_at: number;
+};
+
+export async function getStripePayment(sessionId: string): Promise<StripePaymentRow | undefined> {
+  const db = await getDb();
+  return db.get<StripePaymentRow>("SELECT * FROM stripe_payments WHERE session_id = ?", [sessionId]);
+}
+
+/** Insert a fulfilled payment once. Returns true when this call inserted the row. */
+export async function insertStripePaymentOnce(row: {
+  sessionId: string;
+  visitorId: string;
+  ipHash: string;
+  kind: string;
+  amountCents: number;
+  extraTries: number;
+  extraClaims: number;
+  draftId: string | null;
+}): Promise<boolean> {
+  const db = await getDb();
+  const before = await getStripePayment(row.sessionId);
+  if (before) return false;
+  const inserted = await db.all<{ session_id: string }>(
+    `INSERT INTO stripe_payments (session_id, visitor_id, ip_hash, kind, amount_cents, extra_tries, extra_claims, draft_id, tile_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+     ON CONFLICT(session_id) DO NOTHING
+     RETURNING session_id`,
+    [row.sessionId, row.visitorId, row.ipHash, row.kind, row.amountCents, row.extraTries, row.extraClaims, row.draftId, Date.now()],
+  );
+  return inserted.length > 0;
+}
+
+export async function setStripePaymentTile(sessionId: string, tileId: string) {
+  const db = await getDb();
+  await db.run("UPDATE stripe_payments SET tile_id = ? WHERE session_id = ? AND tile_id IS NULL", [tileId, sessionId]);
+}
+
+/** Paid big plot sessions for this viewer whose draft has not been locked yet. */
+export async function paidBigPlotForDraft(draftId: string, ipHash: string, visitorId: string): Promise<StripePaymentRow | undefined> {
+  const db = await getDb();
+  return db.get<StripePaymentRow>(
+    "SELECT * FROM stripe_payments WHERE kind = 'big_plot' AND draft_id = ? AND tile_id IS NULL AND (visitor_id = ? OR ip_hash = ?) ORDER BY created_at ASC LIMIT 1",
+    [draftId, visitorId, ipHash],
+  );
+}
+
+/** A draft by id regardless of committed flag, scoped to the viewer unless admin. */
+export async function getDraftAnyState(draftId: string, ipHash: string, visitorId: string, admin = false): Promise<DraftRow | undefined> {
+  const db = await getDb();
+  if (admin) return db.get<DraftRow>("SELECT * FROM drafts WHERE id = ?", [draftId]);
+  return db.get<DraftRow>("SELECT * FROM drafts WHERE id = ? AND (visitor_id = ? OR ip_hash = ?)", [draftId, visitorId, ipHash]);
+}
+
+export async function paidCreditsForViewer(ipHash: string, visitorIdOrNull: string | null): Promise<{ tries: number; claims: number }> {
+  const db = await getDb();
+  const row = visitorIdOrNull
+    ? await db.get<{ t: number; c: number }>(
+        "SELECT COALESCE(SUM(extra_tries), 0) as t, COALESCE(SUM(extra_claims), 0) as c FROM stripe_payments WHERE visitor_id = ? OR ip_hash = ?",
+        [visitorIdOrNull, ipHash],
+      )
+    : await db.get<{ t: number; c: number }>(
+        "SELECT COALESCE(SUM(extra_tries), 0) as t, COALESCE(SUM(extra_claims), 0) as c FROM stripe_payments WHERE ip_hash = ?",
+        [ipHash],
+      );
+  return { tries: Number(row?.t ?? 0), claims: Number(row?.c ?? 0) };
+}

@@ -184,6 +184,8 @@ export default function GridApp() {
     triesUsed: 0,
     triesMax: 3,
     triesLeft: 3,
+    freeMaxCells: 4,
+    stripeEnabled: false,
   });
   const [theme, setTheme] = useState<Theme>("light");
 
@@ -210,6 +212,9 @@ export default function GridApp() {
   const [commitBusy, setCommitBusy] = useState(false);
   const [commitError, setCommitError] = useState("");
   const [justLockedId, setJustLockedId] = useState<string | null>(null);
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [checkoutNote, setCheckoutNote] = useState("");
+  const checkoutHandledRef = useRef(false);
   const previewDragOffsetRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const initializedDraftsRef = useRef(false);
 
@@ -334,7 +339,11 @@ export default function GridApp() {
         setDrafts(data.drafts);
         if (!initializedDraftsRef.current) {
           initializedDraftsRef.current = true;
-          if (data.drafts.length > 0 && (!data.viewer || data.viewer.claimsLeft > 0)) {
+          if (
+            data.drafts.length > 0 &&
+            (!data.viewer || data.viewer.claimsLeft > 0 || data.viewer.stripeEnabled) &&
+            !new URL(window.location.href).searchParams.has("checkout")
+          ) {
             const latest = data.drafts[data.drafts.length - 1];
             setActiveDraftId(latest.id);
             setPreviewPos({ x: latest.x, y: latest.y });
@@ -667,6 +676,161 @@ export default function GridApp() {
       setCommitBusy(false);
     }
   };
+
+  const freeMaxCells = viewer.freeMaxCells ?? 4;
+  const shopOpen = Boolean(viewer.stripeEnabled);
+  const claimsExhausted = viewer.claimsLeft <= 0;
+
+  const startCheckout = async (
+    kind: "tries_5" | "extra_plot" | "big_plot",
+    lock?: { draft: PreviewDraft; x: number; y: number },
+  ) => {
+    if (checkoutBusy) return;
+    setCheckoutBusy(true);
+    setCommitError("");
+    setError("");
+    try {
+      if (!fpRef.current) fpRef.current = await fingerprint();
+      const res = await fetch("/api/checkout", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          kind,
+          draftId: lock?.draft.id,
+          x: lock?.x,
+          y: lock?.y,
+          handle: lock?.draft.handle ?? undefined,
+          dedication: lock?.draft.dedication ?? undefined,
+          fingerprint: fpRef.current,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; url?: string; error?: string };
+      if (!res.ok || !data.url) {
+        const msg = data.error || "Could not open checkout.";
+        if (lock) setCommitError(msg);
+        else setError(msg);
+        setCheckoutBusy(false);
+        return;
+      }
+      try {
+        if (lock) sessionStorage.setItem("f27_pending_lock", lock.draft.id);
+      } catch {}
+      window.location.assign(data.url);
+    } catch {
+      if (lock) setCommitError("Network error while opening checkout.");
+      else setError("Network error while opening checkout.");
+      setCheckoutBusy(false);
+    }
+  };
+
+  const lockButtonFor = (draft: PreviewDraft) => {
+    const cells = draft.w * draft.h;
+    if (cells > freeMaxCells && shopOpen) return { label: `Pay $${cells} & lock in`, kind: "big_plot" as const };
+    if (cells <= freeMaxCells && claimsExhausted && shopOpen) return { label: "Pay $5 & lock in", kind: "extra_plot" as const };
+    return { label: "Lock in forever", kind: null };
+  };
+
+  const onLockClick = () => {
+    if (!activeDraft || !currentPreviewPlot) return;
+    const b = lockButtonFor(activeDraft);
+    if (b.kind) {
+      void startCheckout(b.kind, { draft: activeDraft, x: currentPreviewPlot.x, y: currentPreviewPlot.y });
+      return;
+    }
+    void commitActiveDraft();
+  };
+
+  // Returning from Stripe Checkout: confirm the payment, fulfil it, then clean the URL.
+  useEffect(() => {
+    if (checkoutHandledRef.current) return;
+    const url = new URL(window.location.href);
+    const status = url.searchParams.get("checkout");
+    if (!status) return;
+    checkoutHandledRef.current = true;
+    const sessionId = url.searchParams.get("session_id") || "";
+    const cleanUrl = () => {
+      url.searchParams.delete("checkout");
+      url.searchParams.delete("session_id");
+      const q = url.searchParams.toString();
+      window.history.replaceState({}, "", url.pathname + (q ? `?${q}` : "") + url.hash);
+    };
+    if (status !== "success" || !sessionId) {
+      cleanUrl();
+      if (status === "cancel") setCheckoutNote("Checkout cancelled. Nothing was charged.");
+      return;
+    }
+    (async () => {
+      setCheckoutNote("Confirming your payment...");
+      try {
+        if (!fpRef.current) fpRef.current = await fingerprint();
+        const res = await fetch("/api/checkout/confirm", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ sessionId, fingerprint: fpRef.current }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+          kind?: string;
+          alreadyFulfilled?: boolean;
+          tile?: { id: string } | null;
+          lockError?: string | null;
+          draftId?: string | null;
+          viewer?: ViewerState;
+        };
+        cleanUrl();
+        if (!res.ok || !data.ok) {
+          setCheckoutNote(data.error || "Could not confirm your payment.");
+          return;
+        }
+        if (data.viewer) setViewer(data.viewer);
+        if (data.tile?.id) {
+          setActiveDraftId(null);
+          setPreviewPos(null);
+          setDrafts([]);
+          setMoveMode(false);
+          setSelectedPlot(null);
+          setPrompt("");
+          setJustLockedId(data.tile.id);
+          await loadGrid();
+          await openInspect(data.tile.id, true);
+          setCheckoutNote(
+            data.kind === "extra_plot"
+              ? "Payment received. Your plot is locked in, and 3 tries are added."
+              : "Payment received. Your plot is locked in forever.",
+          );
+          return;
+        }
+        await loadGrid();
+        if (data.lockError && data.draftId) {
+          initializedDraftsRef.current = true;
+          setActiveDraftId(data.draftId);
+          setCheckoutNote(`Payment received. ${data.lockError}`);
+          return;
+        }
+        if (data.kind === "tries_5") {
+          setCheckoutNote("Payment received. 5 more tries added.");
+        } else if (data.kind === "extra_plot") {
+          setCheckoutNote("Payment received. Another plot and 3 tries added.");
+        } else {
+          setCheckoutNote("Payment received.");
+        }
+        if (data.draftId) {
+          initializedDraftsRef.current = true;
+          setActiveDraftId(data.draftId);
+        }
+      } catch {
+        cleanUrl();
+        setCheckoutNote("Network error while confirming your payment.");
+      }
+    })();
+  }, [loadGrid, openInspect]);
+
+  useEffect(() => {
+    if (!checkoutNote || checkoutNote === "Confirming your payment...") return;
+    const id = window.setTimeout(() => setCheckoutNote(""), 9000);
+    return () => window.clearTimeout(id);
+  }, [checkoutNote]);
 
   const handleUpvote = () => {
     if (!activeTile) return;
@@ -1105,6 +1269,33 @@ export default function GridApp() {
         )}
       </SpatialBoard>
 
+      {checkoutNote && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-checkout-note="true"
+          style={{
+            position: "fixed",
+            top: 72,
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 70,
+            padding: "9px 16px",
+            borderRadius: 999,
+            background: "var(--surface)",
+            border: "1px solid var(--border)",
+            boxShadow: "var(--elev-2)",
+            color: "var(--ink)",
+            fontSize: 13,
+            fontWeight: 500,
+            maxWidth: "calc(100vw - 24px)",
+            textAlign: "center",
+          }}
+        >
+          {checkoutNote}
+        </div>
+      )}
+
       {/* Floating bottom-center pick pill (only in Pick mode, hidden while composer or preview is open) */}
       {placing && !selectedPlot && !inActivePreview && (
         <div
@@ -1146,8 +1337,10 @@ export default function GridApp() {
             }}
           />
           <span style={{ fontSize: 13, fontWeight: 500, color: "var(--ink)" }}>
-            {viewer.claimsLeft === 0
-              ? "You already locked in your forever tile"
+            {claimsExhausted
+              ? shopOpen
+                ? "Free plot used. Pick a bigger plot at $1 per cell"
+                : "You already locked in your forever tile"
               : "Drag empty cells to claim a plot, no sign-in, 3 preview tries"}
           </span>
           <span
@@ -1169,7 +1362,29 @@ export default function GridApp() {
           >
             {viewer.claimsLeft === 0 ? "0 left" : triesLabel(viewer.triesLeft)}
           </span>
-          {drafts.length > 0 && viewer.claimsLeft > 0 && (
+          {claimsExhausted && shopOpen && (
+            <button
+              type="button"
+              data-buy-extra-plot="true"
+              disabled={checkoutBusy}
+              onClick={() => void startCheckout("extra_plot")}
+              style={{
+                border: 0,
+                height: 30,
+                padding: "0 12px",
+                borderRadius: 999,
+                background: "var(--accent)",
+                color: "#fff",
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: checkoutBusy ? "default" : "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {checkoutBusy ? "Opening checkout..." : "Claim another plot ($5)"}
+            </button>
+          )}
+          {drafts.length > 0 && (viewer.claimsLeft > 0 || shopOpen) && (
             <button
               type="button"
               onClick={resumeLatestDraft}
@@ -1192,7 +1407,7 @@ export default function GridApp() {
       )}
 
       {/* Subtle Resume Preview pill when user has uncommitted drafts and exited preview mode */}
-      {!placing && !selectedPlot && !inActivePreview && drafts.length > 0 && viewer.claimsLeft > 0 && (
+      {!placing && !selectedPlot && !inActivePreview && drafts.length > 0 && (viewer.claimsLeft > 0 || shopOpen) && (
         <div
           data-resume-pill="true"
           style={{
@@ -1325,6 +1540,29 @@ export default function GridApp() {
               })}
             </div>
 
+            {viewer.triesLeft <= 0 && shopOpen && (
+              <button
+                type="button"
+                data-buy-tries="true"
+                disabled={checkoutBusy}
+                onClick={() => void startCheckout("tries_5")}
+                style={{
+                  border: "1px solid var(--border)",
+                  height: 34,
+                  padding: "0 14px",
+                  borderRadius: 999,
+                  background: "var(--surface-alt)",
+                  color: "var(--ink)",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: checkoutBusy ? "default" : "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {checkoutBusy ? "Opening checkout..." : "Get 5 more tries ($3)"}
+              </button>
+            )}
+
             {viewer.triesLeft > 0 && (
               <button
                 type="button"
@@ -1373,7 +1611,7 @@ export default function GridApp() {
               data-lock-forever="true"
               disabled={previewBlocked || commitBusy}
               title={previewBlocked ? "Move your preview to an open plot first" : "Publish this widget permanently"}
-              onClick={commitActiveDraft}
+              onClick={onLockClick}
               style={{
                 border: 0,
                 height: 34,
@@ -1388,7 +1626,7 @@ export default function GridApp() {
                 whiteSpace: "nowrap",
               }}
             >
-              {commitBusy ? "Locking in..." : "Lock in forever"}
+              {commitBusy || checkoutBusy ? (checkoutBusy ? "Opening checkout..." : "Locking in...") : lockButtonFor(activeDraft).label}
             </button>
 
             <button
@@ -1442,29 +1680,49 @@ export default function GridApp() {
                 {plotLabel(selectedPlot.x, selectedPlot.y, selectedPlot.w, selectedPlot.h)}
               </span>
               <div style={{ display: "flex", gap: 4 }}>
-                {PRESETS.map((pr) => (
-                  <button
-                    key={pr.label}
-                    type="button"
-                    className="mono"
-                    onClick={() => {
-                      const next = clampPlot(selectedPlot.x, selectedPlot.y, pr.w, pr.h);
-                      if (!occupied(tiles, next.x, next.y, next.w, next.h)) holdPlot(next);
-                    }}
-                    style={{
-                      border: "1px solid var(--hairline)",
-                      background:
-                        selectedPlot.w === pr.w && selectedPlot.h === pr.h ? "var(--ink)" : "transparent",
-                      color:
-                        selectedPlot.w === pr.w && selectedPlot.h === pr.h ? "var(--bg)" : "var(--ink-3)",
-                      borderRadius: 4,
-                      padding: "3px 7px",
-                      cursor: "pointer",
-                    }}
-                  >
-                    {pr.label}
-                  </button>
-                ))}
+                {PRESETS.map((pr) => {
+                  const active = selectedPlot.w === pr.w && selectedPlot.h === pr.h;
+                  const cells = pr.w * pr.h;
+                  const paid = shopOpen && cells > freeMaxCells;
+                  return (
+                    <button
+                      key={pr.label}
+                      type="button"
+                      className="mono"
+                      data-size-pill={pr.label}
+                      title={paid ? pr.label + " plot, $" + cells + " to lock in" : pr.label + " plot"}
+                      onClick={() => {
+                        const next = clampPlot(selectedPlot.x, selectedPlot.y, pr.w, pr.h);
+                        if (!occupied(tiles, next.x, next.y, next.w, next.h)) holdPlot(next);
+                      }}
+                      style={{
+                        border: "1px solid var(--hairline)",
+                        background: active ? "var(--ink)" : "transparent",
+                        color: active ? "var(--bg)" : "var(--ink-3)",
+                        borderRadius: 4,
+                        padding: "3px 7px",
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "baseline",
+                        gap: 5,
+                      }}
+                    >
+                      <span>{pr.label}</span>
+                      {paid && (
+                        <span
+                          data-size-price={pr.label}
+                          style={{
+                            fontSize: "0.85em",
+                            opacity: 0.7,
+                            fontWeight: 600,
+                          }}
+                        >
+                          ${cells}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </div>
             <button
@@ -1574,16 +1832,48 @@ export default function GridApp() {
               {error ||
                 (busy
                   ? ""
-                  : viewer.claimsLeft === 0
+                  : claimsExhausted && !shopOpen
                     ? "You already locked in your forever tile"
                     : viewer.triesLeft === 0
-                      ? "All 3 preview tries used"
-                      : "Preview live on the wall first, then move or lock in forever")}
+                      ? "All " + viewer.triesMax + " preview tries used"
+                      : selectedPlot.w * selectedPlot.h > freeMaxCells && shopOpen
+                        ? "$" + (selectedPlot.w * selectedPlot.h) + " to lock in this " + selectedPlot.w + "x" + selectedPlot.h + ", $1 per cell"
+                        : claimsExhausted
+                          ? "Preview it, then pay $5 to lock in another plot"
+                          : "Preview live on the wall first, then move or lock in forever")}
             </span>
+            {viewer.triesLeft <= 0 && shopOpen && !busy ? (
+              <button
+                type="button"
+                data-buy-tries="true"
+                disabled={checkoutBusy}
+                onClick={() => void startCheckout("tries_5")}
+                style={{
+                  border: 0,
+                  borderRadius: 8,
+                  height: 36,
+                  padding: "0 18px",
+                  fontWeight: 600,
+                  fontSize: 13,
+                  background: "var(--accent)",
+                  color: "#fff",
+                  cursor: checkoutBusy ? "default" : "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {checkoutBusy ? "Opening checkout..." : "Get 5 more tries ($3)"}
+              </button>
+            ) : (
             <button
               type="button"
               data-preview-submit="true"
-              disabled={busy || !prompt.trim() || plotBlocked || viewer.claimsLeft === 0 || viewer.triesLeft === 0}
+              disabled={
+                busy ||
+                !prompt.trim() ||
+                plotBlocked ||
+                (claimsExhausted && !shopOpen) ||
+                viewer.triesLeft === 0
+              }
               onClick={previewWidget}
               style={{
                 border: 0,
@@ -1595,11 +1885,11 @@ export default function GridApp() {
                 background: "var(--accent)",
                 color: "#fff",
                 cursor:
-                  busy || !prompt.trim() || plotBlocked || viewer.claimsLeft === 0 || viewer.triesLeft === 0
+                  busy || !prompt.trim() || plotBlocked || (claimsExhausted && !shopOpen) || viewer.triesLeft === 0
                     ? "default"
                     : "pointer",
                 opacity:
-                  busy || !prompt.trim() || plotBlocked || viewer.claimsLeft === 0 || viewer.triesLeft === 0
+                  busy || !prompt.trim() || plotBlocked || (claimsExhausted && !shopOpen) || viewer.triesLeft === 0
                     ? 0.5
                     : 1,
                 display: "inline-flex",
@@ -1610,6 +1900,7 @@ export default function GridApp() {
             >
               {busy ? "Building..." : `Preview widget (${triesLabel(viewer.triesLeft)})`}
             </button>
+            )}
           </div>
           {busy && <GenerationProgress elapsedMs={genElapsed} done={genDone} />}
         </div>

@@ -9,6 +9,8 @@ export type ViewerState = {
   triesUsed: number;
   triesMax: number;
   triesLeft: number;
+  freeMaxCells?: number;
+  stripeEnabled?: boolean;
 };
 
 export type PreviewDraft = {

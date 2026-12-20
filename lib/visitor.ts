@@ -3,6 +3,8 @@ import { getDb } from "./db/client";
 import { hmac, safeEqual, sign, unsign } from "./secret";
 import { visitorId } from "./ids";
 import type { ViewerState } from "./types";
+import { paidCreditsForViewer } from "./db/repo";
+import { freeMaxCells, stripeEnabled } from "./pricing";
 
 export const VID_COOKIE = "fg_vid";
 export const ADMIN_COOKIE = "fg_admin";
@@ -129,13 +131,24 @@ export async function claimsForViewer(ipHash: string, visitorIdOrNull: string | 
   }
   const triesUsed = Math.max(0, tries);
 
+  let paid = { tries: 0, claims: 0 };
+  try {
+    paid = await paidCreditsForViewer(ipHash, visitorIdOrNull);
+  } catch {
+    paid = { tries: 0, claims: 0 };
+  }
+  const claimsMax = MAX_PERMANENT_TILES + paid.claims;
+  const triesMax = MAX_PREVIEW_TRIES + paid.tries;
+
   return {
     claimsUsed,
-    claimsMax: MAX_PERMANENT_TILES,
-    claimsLeft: Math.max(0, MAX_PERMANENT_TILES - claimsUsed),
+    claimsMax,
+    claimsLeft: Math.max(0, claimsMax - claimsUsed),
     triesUsed,
-    triesMax: MAX_PREVIEW_TRIES,
-    triesLeft: Math.max(0, MAX_PREVIEW_TRIES - triesUsed),
+    triesMax,
+    triesLeft: Math.max(0, triesMax - triesUsed),
+    freeMaxCells: freeMaxCells(),
+    stripeEnabled: stripeEnabled(),
   };
 }
 
@@ -174,7 +187,7 @@ export async function quotaState(visitor: { id: string; ipHash: string; fingerpr
 export async function previewQuotaState(visitor: { id: string; ipHash: string; fingerprintHash: string | null }, admin: boolean) {
   if (admin) return { allowed: true as const, reason: null, existingTileId: null as string | null };
   const claims = await claimsForViewer(visitor.ipHash, visitor.id);
-  if (claims.claimsLeft <= 0) {
+  if (claims.claimsLeft <= 0 && !stripeEnabled()) {
     const db = await getDb();
     const tile = await db.get<{ id: string }>(
       "SELECT id FROM tiles WHERE author_hash = ? AND kind != 'seed' AND status != 'hidden' ORDER BY created_at DESC LIMIT 1",
@@ -189,7 +202,7 @@ export async function previewQuotaState(visitor: { id: string; ipHash: string; f
   if (claims.triesLeft <= 0) {
     return {
       allowed: false as const,
-      reason: "You have used all " + MAX_PREVIEW_TRIES + " preview tries. Lock in one of your drafts.",
+      reason: "You have used all " + claims.triesMax + " preview tries. Lock in one of your drafts.",
       existingTileId: null as string | null,
     };
   }

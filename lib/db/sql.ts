@@ -110,6 +110,20 @@ CREATE TABLE IF NOT EXISTS drafts (
 );
 CREATE INDEX IF NOT EXISTS idx_drafts_visitor ON drafts(visitor_id);
 CREATE INDEX IF NOT EXISTS idx_drafts_ip ON drafts(ip_hash);
+CREATE TABLE IF NOT EXISTS stripe_payments (
+  session_id TEXT PRIMARY KEY,
+  visitor_id TEXT NOT NULL,
+  ip_hash TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  extra_tries INTEGER NOT NULL DEFAULT 0,
+  extra_claims INTEGER NOT NULL DEFAULT 0,
+  draft_id TEXT,
+  tile_id TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_stripe_visitor ON stripe_payments(visitor_id);
+CREATE INDEX IF NOT EXISTS idx_stripe_ip ON stripe_payments(ip_hash);
 `;
 
 export const PG_DDL = `
@@ -229,4 +243,18 @@ ALTER TABLE drafts ADD COLUMN IF NOT EXISTS preview_png TEXT;
 ALTER TABLE drafts ADD COLUMN IF NOT EXISTS committed INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_drafts_visitor ON drafts(visitor_id);
 CREATE INDEX IF NOT EXISTS idx_drafts_ip ON drafts(ip_hash);
+CREATE TABLE IF NOT EXISTS stripe_payments (
+  session_id TEXT PRIMARY KEY,
+  visitor_id TEXT NOT NULL,
+  ip_hash TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  extra_tries INTEGER NOT NULL DEFAULT 0,
+  extra_claims INTEGER NOT NULL DEFAULT 0,
+  draft_id TEXT,
+  tile_id TEXT,
+  created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_stripe_visitor ON stripe_payments(visitor_id);
+CREATE INDEX IF NOT EXISTS idx_stripe_ip ON stripe_payments(ip_hash);
 `;
