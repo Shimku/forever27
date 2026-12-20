@@ -8,18 +8,29 @@ const doto = Doto({ subsets: ["latin"], variable: "--font-doto" });
 const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-mono" });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://forever27.vercel.app"),
   title: "Forever27",
   description: "Leave one thing for 2027.",
   openGraph: {
     title: "Forever27",
     description: "Leave one thing for 2027.",
-    type: "website",
+    url: "https://forever27.vercel.app",
     siteName: "Forever27",
+    type: "website",
+    images: [
+      {
+        url: "/og.png",
+        width: 1200,
+        height: 630,
+        alt: "Forever27: a shared 2,027-cell wall of interactive AI widgets for 2027",
+      },
+    ],
   },
   twitter: {
-    card: "summary",
+    card: "summary_large_image",
     title: "Forever27",
     description: "Leave one thing for 2027.",
+    images: ["/og.png"],
   },
 };
 
