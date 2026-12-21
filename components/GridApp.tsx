@@ -1797,7 +1797,7 @@ export default function GridApp() {
               onChange={(e) => setPrompt(e.target.value)}
               placeholder="What should live on this plot forever?"
               rows={2}
-              maxLength={280}
+              maxLength={800}
               style={{
                 width: "100%",
                 padding: "10px 12px",

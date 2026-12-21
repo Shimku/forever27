@@ -8,7 +8,7 @@ const BLOCK = [
 
 export function moderatePrompt(prompt: string) {
   const text = prompt.trim();
-  if (text.length < 1 || text.length > 280) return "Keep it between 1 and 280 characters.";
+  if (text.length < 1 || text.length > 800) return "Keep it between 1 and 800 characters.";
   for (const re of BLOCK) {
     if (re.test(text)) return "That prompt cannot be placed.";
   }
